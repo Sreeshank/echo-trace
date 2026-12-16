@@ -7,7 +7,6 @@ import {
   Brain,
   ChartNoAxesCombined,
   CircleHelp,
-  ScanLine,
   ArrowRight,
   RefreshCw,
 } from "lucide-react";
@@ -201,9 +200,7 @@ function App() {
       <header>
         <div className="shell bar">
           <a href="#Dispatch" className="brand" onClick={() => go(0)}>
-            <span>
-              <ScanLine />
-            </span>
+            <img src="/icon.svg?v=2" alt="" width="36" height="36" />
             Echo Trace
           </a>
           <nav>
