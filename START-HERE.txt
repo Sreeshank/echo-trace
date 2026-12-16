@@ -1,0 +1,5 @@
+Open Echo-Trace-Cinematic.html in a browser for a local interactive simulation. Drag the floor and select a carton, or click Case replay and scroll through the three scenes.
+
+Extract this kit into your project. Give Codex the following request.
+
+Read Echo-Trace-Cinematic-Prompt.md in full, inspect the four original PNGs, and test the HTML motion reference in a browser. Build Echo Trace with my configured multi-agent setup. Preserve the original dashboard and implement the 3D warehouse, cinematic case replay, responsive interactions and live Hindsight integration. Complete all six phases and verify the result in a browser. Report test results and any missing integrations honestly.

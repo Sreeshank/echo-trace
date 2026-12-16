@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+sqlalchemy
+langgraph
+networkx
+hindsight-client
+python-dotenv
+httpx
+qrcode[pil]
+pytest
+ruff
+playwright
