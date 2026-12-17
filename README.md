@@ -56,7 +56,7 @@ For live memory, copy `.env.example` to `.env` and set `HINDSIGHT_BASE_URL=https
 5. Press **Reflect and update plan**. Reflect returns a structured belief, and the plan shows what was applied and what was rejected.
 6. Open **Evaluation** for the learning curve, the benchmark and the unseen site **PUN-03**.
 
-The original warehouse inspection workstation (Dispatch, Investigations, Memory, Compare) is still in the code. Open the app with `?lab` to see it.
+The original warehouse inspection workstation is in the same app: **Dispatch** (3D warehouse replay), **Investigations**, **Memory** and **Compare** tabs sit next to Silent customers.
 
 ---
 

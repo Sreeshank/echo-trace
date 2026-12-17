@@ -25,9 +25,7 @@ const tabs = [
   "Compare",
   "Silent customers",
 ];
-// The original workstation pages stay available behind ?lab for reference.
-const lab = /[?&]lab\b/.test(location.search) || localStorage.lab === "1";
-const order = lab ? [4, 0, 1, 2, 3] : [4];
+const order = [4, 0, 1, 2, 3];
 const current = () => {
   const i = tabs.indexOf(decodeURIComponent(location.hash.slice(1)));
   return i < 0 || !order.includes(i) ? 4 : i;
@@ -243,26 +241,24 @@ function App() {
             })}
           </nav>
           <div className="tools">
-            {lab && (
-              <button
-                className={
-                  "connection " +
-                  (s?.sync === "Indexed" && !offline ? "green" : "")
-                }
-                onClick={() => D("status")}
-              >
-                ●　
-                {offline
-                  ? "Reconnecting"
-                  : s?.mode === "rehearsal"
-                    ? "Rehearsal"
-                    : s?.mode === "disabled"
-                      ? "Memory off"
-                      : s
-                        ? "Hindsight · " + s.sync
-                        : "Connecting"}
-              </button>
-            )}
+            <button
+              className={
+                "connection " +
+                (s?.sync === "Indexed" && !offline ? "green" : "")
+              }
+              onClick={() => D("status")}
+            >
+              ●　
+              {offline
+                ? "Reconnecting"
+                : s?.mode === "rehearsal"
+                  ? "Rehearsal"
+                  : s?.mode === "disabled"
+                    ? "Memory off"
+                    : s
+                      ? "Hindsight · " + s.sync
+                      : "Connecting"}
+            </button>
             <button aria-label="Demo menu" onClick={() => D("help")}>
               <CircleHelp />
             </button>
