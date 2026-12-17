@@ -1,7 +1,6 @@
-"""Local release rehearsal with an ephemeral password, no external services."""
+"""Local release rehearsal without credentials, no external services."""
 
 import os
-import secrets
 import subprocess
 import sys
 import tempfile
@@ -13,8 +12,6 @@ import httpx
 from playwright.sync_api import expect, sync_playwright
 
 URL = "http://127.0.0.1:8115"
-password = secrets.token_hex(20)
-auth = ("demo", password)
 
 
 @contextmanager
@@ -26,7 +23,6 @@ def server(db):
         HINDSIGHT_API_KEY="",
         HINDSIGHT_BASE_URL="",
         DATABASE_URL="sqlite:///" + str(db),
-        DEMO_PASSWORD=password,
     )
     child = subprocess.Popen(
         [
@@ -55,7 +51,7 @@ def server(db):
             time.sleep(0.35)
         else:
             raise TimeoutError
-        assert httpx.get(URL, trust_env=False).status_code == 401
+        assert httpx.get(URL, trust_env=False).status_code == 200
         yield
     finally:
         child.terminate()
@@ -75,7 +71,6 @@ def server(db):
 def exercise(browser, width):
     page = browser.new_page(
         viewport={"width": width, "height": 900},
-        http_credentials={"username": "demo", "password": password},
         reduced_motion="reduce",
     )
     errors = []
@@ -139,7 +134,7 @@ with tempfile.TemporaryDirectory() as root:
         browser.close()
     with server(db):
         response = httpx.get(
-            URL + "/api/v2/trace/sessions/" + sid, auth=auth, trust_env=False
+            URL + "/api/v2/trace/sessions/" + sid, trust_env=False
         )
         assert response.json()["index"] == 1 and response.json()["records"]
         print(

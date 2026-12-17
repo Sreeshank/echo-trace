@@ -1,6 +1,6 @@
 # Echo Trace
 
-**Hosting** · [Private Render demo and release checks](docs/DEPLOY.md). The local launcher is for loopback use. The hosted entry point requires a password. Render Free resets SQLite on spin-down, restart or redeploy.
+**Hosting** · [Public Render demo and release checks](docs/DEPLOY.md). The local launcher is for loopback use. The hosted entry point allows anonymous access. Use synthetic data only. Render Free resets SQLite on spin-down, restart or redeploy.
 
 **One customer complains about a wrong delivery. Echo Trace identifies other customers who may have received the wrong item.**
 

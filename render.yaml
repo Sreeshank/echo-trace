@@ -23,5 +23,3 @@ services:
         value: echo-trace-demo
       - key: HINDSIGHT_API_KEY
         sync: false
-      - key: DEMO_PASSWORD
-        sync: false

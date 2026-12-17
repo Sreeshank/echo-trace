@@ -1,8 +1,6 @@
-"""Single-worker, password-protected demo entry point. Local startup stays separate."""
+"""Single-worker, public demo entry point. Local startup stays separate."""
 
-import base64
 import os
-import secrets
 import time
 from collections import deque
 from pathlib import Path
@@ -13,9 +11,8 @@ from starlette.responses import PlainTextResponse
 
 
 class DemoAccess:
-    def __init__(self, app, password):
+    def __init__(self, app):
         self.app = app
-        self.expected = base64.b64encode(("demo:" + password).encode())
         self.writes = deque()
 
     async def __call__(self, scope, receive, send):
@@ -43,15 +40,6 @@ class DemoAccess:
             return await PlainTextResponse("ok")(scope, receive, send)
 
         headers = Headers(scope=scope)
-        scheme, _, supplied = headers.get("authorization", "").partition(" ")
-        if scheme.lower() != "basic" or not secrets.compare_digest(
-            supplied.encode(), self.expected
-        ):
-            return await reject(
-                401,
-                "Sign in to Echo Trace",
-                {"WWW-Authenticate": 'Basic realm="Echo Trace"'},
-            )
         if scope["method"] not in ("GET", "HEAD"):
             if (
                 headers.get("sec-fetch-site") in ("cross-site", "same-site")
@@ -86,11 +74,6 @@ class DemoAccess:
 
 
 def create_app():
-    password = os.getenv("DEMO_PASSWORD", "")
-    if len(password) < 20 or not password.isascii() or not password.isprintable():
-        raise RuntimeError(
-            "Set a random DEMO_PASSWORD of at least 20 printable ASCII characters"
-        )
     if not os.getenv("DATABASE_URL") or not Path("dist/index.html").is_file():
         raise RuntimeError("Set DATABASE_URL and build the frontend first")
     mode = os.getenv("MEMORY_MODE")
@@ -105,4 +88,4 @@ def create_app():
         raise RuntimeError("Choose cloud or rehearsal explicitly")
     from .main import app
 
-    return DemoAccess(app, password)
+    return DemoAccess(app)
