@@ -20,6 +20,7 @@ from sqlalchemy import create_engine, text
 
 from . import evaluation, memory, verifier
 from .domain import STARTS, applicable, intake, parse_note, rank, stamp, workflow
+from .trace.routes import router as trace_router
 
 db = create_engine(
     os.getenv("DATABASE_URL") or "sqlite:///echo.db", hide_parameters=True
@@ -454,6 +455,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Echo Trace", lifespan=lifespan)
+app.include_router(trace_router)
 base = "/api/v1"
 path = base + "/{run}/{batch}"
 
