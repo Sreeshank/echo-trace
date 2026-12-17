@@ -37,6 +37,8 @@ const initials = (n: string) =>
     .slice(0, 2);
 
 type Flag = {
+  tier: "Probable" | "Possible";
+  breakdown: { k: string; v: string }[];
   order: string;
   customer: string;
   city: string;
@@ -103,6 +105,10 @@ type Session = {
   total: number;
   memory: string;
   live: boolean;
+  mode: string;
+  bank: string;
+  log: Receipt[];
+  belief: Record<string, unknown> | null;
   llm: string | null;
   incident: {
     id: string;
@@ -124,6 +130,8 @@ type Session = {
     parsed: { order: string; received: string; reader: string };
     recalled: string[];
     recall: string;
+    receipt: Receipt;
+    steps: { name: string; ms: number; detail: string; live?: boolean }[];
     on: Result;
     off: Result;
     incident: string;
@@ -138,19 +146,43 @@ type Session = {
   } | null;
   reflection: string;
 };
+type Receipt = {
+  op: string;
+  ms: number;
+  live: boolean;
+  at: string;
+  bank?: string;
+  docs?: string[];
+  hits?: { doc: string | null; text: string; type: string }[];
+  tokens?: number | null;
+  structured?: boolean;
+  failed?: boolean;
+  error?: string;
+};
+type Totals = Record<
+  string,
+  Score & {
+    found_after_first: number;
+    silent_after_first: number;
+    precision: number;
+    recall: number;
+    f1: number;
+  }
+>;
 type Eval = {
-  totals: Record<
+  incidents: number;
+  totals: Totals;
+  held_out: Totals;
+  facilities: Record<
     string,
-    Score & { found_after_first: number; silent_after_first: number }
+    {
+      incident: string;
+      memory_on: Score;
+      memory_off: Score;
+      fixed_rule: Score;
+    }[]
   >;
 };
-
-const STEPS = [
-  "Reading the complaint",
-  "Recalling this warehouse's history",
-  "Scoping packing and scale records",
-  "Reconstructing the swaps",
-];
 
 /** Card that rises in once, with an optional stagger. */
 function Card({
@@ -179,6 +211,8 @@ export default function Trace() {
   const [s, S] = useState<Session>();
   const [text, setText] = useState("");
   const [view, V] = useState<"on" | "off">("on");
+  const [page, P] = useState<"investigate" | "evaluate">("investigate");
+  const [open, O] = useState<string | null>(null);
   const [busy, B] = useState("");
   const [step, setStep] = useState(-1);
   const [error, E] = useState("");
@@ -191,10 +225,6 @@ export default function Trace() {
   }>();
   const [copied, C] = useState(false);
   const [bench, setBench] = useState<Eval>();
-  const reduce = useRef(
-    typeof matchMedia !== "undefined" &&
-      matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
 
   useEffect(() => {
     if (!toast) return;
@@ -223,18 +253,11 @@ export default function Trace() {
       F([]);
     }
   }
-  /** The request is fast; the staged trace shows what the agent is doing. */
+  /** One real request. The steps shown afterwards are the backend's own timings. */
   async function investigate() {
     if (!s) return;
-    const pace = reduce.current ? 0 : 330;
     setStep(0);
-    const job = call("/sessions/" + s.id + "/investigate", { text }, "run");
-    for (let i = 1; i < STEPS.length; i++) {
-      await new Promise((r) => setTimeout(r, pace));
-      setStep(i);
-    }
-    await job;
-    await new Promise((r) => setTimeout(r, pace / 2));
+    await call("/sessions/" + s.id + "/investigate", { text }, "run");
     setStep(-1);
   }
   async function close() {
@@ -284,6 +307,10 @@ export default function Trace() {
   const recalled = new Set(last?.recalled || []);
   const done = s.index >= s.total;
   const running = step >= 0;
+  const mode =
+    s.live && (last?.recall === "unavailable" || s.log[0]?.failed)
+      ? "FALLBACK"
+      : s.mode;
 
   return (
     <div className="trace">
@@ -294,10 +321,22 @@ export default function Trace() {
         transition={{ duration: 0.6, ease }}
       >
         <div className="thero-text">
-          <span className="eyebrow">
-            <i className={"pulse " + (s.live ? "live" : "")} />
-            {s.live ? "Live Hindsight memory" : "Rehearsal · simulated recall"}
-            {s.llm && <em>· {s.llm}</em>}
+          <span
+            className={"eyebrow " + mode.toLowerCase()}
+            title={
+              s.live
+                ? "Memory bank " + s.bank
+                : "No Hindsight server configured"
+            }
+          >
+            <i className={"pulse " + (mode === "LIVE" ? "live" : "")} />
+            <b>{mode}</b>
+            {mode === "LIVE"
+              ? "Hindsight Cloud memory"
+              : mode === "FALLBACK"
+                ? "Hindsight unreachable, generic rule"
+                : "Simulated recall"}
+            {s.llm && <em>· Groq {s.llm.split("/").pop()}</em>}
           </span>
           <h1>Silent customers</h1>
           <p>
@@ -317,6 +356,7 @@ export default function Trace() {
               >
                 <option value="HYD-01">HYD-01 · Hyderabad</option>
                 <option value="BLR-02">BLR-02 · Bengaluru</option>
+                <option value="PUN-03">PUN-03 · Pune (unseen)</option>
               </select>
             </label>
             <Switch view={view} set={V} />
@@ -333,6 +373,32 @@ export default function Trace() {
         </div>
       </motion.div>
 
+      <div className="ptabs" role="tablist">
+        {(
+          [
+            ["investigate", "Investigate"],
+            ["evaluate", "Evaluation"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            role="tab"
+            aria-selected={page === k}
+            className={page === k ? "sel" : ""}
+            onClick={() => P(k)}
+          >
+            {page === k && (
+              <motion.i
+                layoutId="ptab"
+                className="pthumb"
+                transition={{ type: "spring", stiffness: 420, damping: 34 }}
+              />
+            )}
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+
       <AnimatePresence>
         {error && (
           <motion.div
@@ -347,463 +413,541 @@ export default function Trace() {
         )}
       </AnimatePresence>
 
-      <div className="tgrid top">
-        <Card className="pad complaint">
-          <div className="split">
-            <h3>
-              <MessageSquareText /> Customer complaint
-            </h3>
-            {s.incident && <span className="chip mono">{s.incident.id}</span>}
-          </div>
-          {done ? (
-            <p>
-              All {s.total} incidents at {s.facility} are closed. Reset or
-              switch warehouse to continue.
-            </p>
-          ) : (
-            <>
-              <div className={"quote " + (running ? "reading" : "")}>
-                <textarea
-                  aria-label="Complaint"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                />
-              </div>
-              <div className="row wrap">
-                <button
-                  className="primary go"
-                  disabled={!!busy || running || !text.trim()}
-                  onClick={investigate}
-                >
-                  {running ? <span className="spin" /> : <ScanSearch />}
-                  {running ? "Investigating" : "Find affected customers"}
-                </button>
-                <button
-                  className="link"
-                  disabled={!!busy || running}
-                  onClick={() =>
-                    call(sid + "/autopilot", { count: 3 }, "auto").then((v) => {
-                      if (!v) return;
-                      setText(v.incident?.complaint || "");
-                      T("Three incidents investigated, verified and retained");
-                    })
-                  }
-                  title="Investigate and close the next three incidents automatically"
-                >
-                  <FastForward /> Fast-forward 3
-                </button>
-              </div>
-              <AnimatePresence mode="wait">
-                {running ? (
-                  <motion.ol
-                    key="steps"
-                    className="steps"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                  >
-                    {STEPS.map((label, i) => (
-                      <li
-                        key={label}
-                        className={i < step ? "done" : i === step ? "now" : ""}
-                      >
-                        <i>{i < step ? <Check /> : null}</i>
-                        {label}
-                      </li>
-                    ))}
-                  </motion.ol>
-                ) : !last ? (
-                  <motion.ol
-                    key="how"
-                    className="how"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                  >
-                    {[
-                      ["Investigate", "Find everyone the same failure hit"],
-                      ["Verify", "Open flagged cartons, retain what is true"],
-                      ["Learn", "The next complaint uses that memory"],
-                    ].map(([t, d], i) => (
-                      <li key={t}>
-                        <b>{i + 1}</b>
-                        <div>
-                          <span>{t}</span>
-                          <small>{d}</small>
-                        </div>
-                      </li>
-                    ))}
-                  </motion.ol>
-                ) : (
-                  last && (
-                    <motion.div
-                      key={"parsed" + last.incident}
-                      className="parsed"
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.35, ease }}
-                    >
-                      <span>
-                        Order <b>#{last.on.complaint.order}</b>
-                      </span>
-                      <span>
-                        Ordered <b>{last.on.complaint.expected_name}</b>
-                      </span>
-                      <span className="warn">
-                        Received <b>{last.on.complaint.received_name}</b>
-                      </span>
-                      <span>
-                        Stn {last.on.complaint.station} · Printer{" "}
-                        {last.on.complaint.printer}
-                      </span>
-                      <small>Read by {last.parsed.reader}</small>
-                    </motion.div>
-                  )
-                )}
-              </AnimatePresence>
-            </>
-          )}
-        </Card>
-
-        <Card className="pad kpis" delay={0.06}>
-          <Kpi
-            icon={<TriangleAlert />}
-            label="Silent customers found"
-            value={r ? r.flagged.length : null}
-            note={
-              r && other
-                ? `${view === "on" ? "Memory off" : "Memory on"} finds ${other.flagged.length}`
-                : "Run an investigation"
-            }
-            tone="accent"
-            loading={running}
-          />
-          <Kpi
-            icon={<Gauge />}
-            label="Caught before they complain"
-            value={r ? r.exposure : null}
-            money
-            note="Item value + pickup and reship"
-            loading={running}
-          />
-          <Kpi
-            icon={<Layers />}
-            label="Records screened"
-            value={r ? r.reviewed.length : null}
-            note={r ? `Only ${r.flagged.length} cartons to open` : ""}
-            loading={running}
-          />
-          <Kpi
-            icon={<Brain />}
-            label="Memories used"
-            value={
-              last
-                ? view === "on"
-                  ? r?.playbook.sources.length || 0
-                  : 0
-                : null
-            }
-            note={
-              last?.recall === "unavailable"
-                ? "Recall unavailable, generic rule"
-                : `${s.records.length} stored for ${s.facility}`
-            }
-            loading={running}
-          />
-        </Card>
-      </div>
-
-      <AnimatePresence mode="popLayout">
-        {s.closed && !last && (
-          <Card className="pad closed" key={"closed" + s.closed.incident}>
-            <div className="split">
-              <h3>
-                <CircleCheck /> {s.closed.incident} closed
-              </h3>
-              <span className="chip">{s.closed.mechanism}</span>
-            </div>
-            <div className="facts">
-              {(
-                [
-                  [s.closed.caught.length, "caught before complaint", "good"],
-                  [s.closed.false_alarms.length, "false alarms", ""],
-                  [s.closed.late.length, "complained later", "late"],
-                  [s.closed.new.length, "memories retained", "memtone"],
-                ] as const
-              ).map(([n, label, tone], i) => (
-                <motion.div
-                  key={label}
-                  className={"fact " + tone}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.08 * i + 0.1, ease }}
-                >
-                  <b>{n}</b>
-                  <span>{label}</span>
-                </motion.div>
-              ))}
-            </div>
-            <p>
-              The next complaint is loaded. Investigate it to see the learned
-              playbook at work.
-            </p>
-          </Card>
-        )}
-      </AnimatePresence>
-
-      {r && !r.error && last && (
+      {page === "evaluate" ? (
+        <Evaluation
+          s={s}
+          bench={bench}
+          busy={!!busy}
+          fastForward={() =>
+            call(sid + "/autopilot", { count: 3 }, "auto").then((v) => {
+              if (!v) return;
+              setText(v.incident?.complaint || "");
+              T("Three incidents investigated, verified and retained");
+            })
+          }
+        />
+      ) : (
         <>
-          <Card className="pad" delay={0.04}>
-            <div className="split">
-              <div>
+          <div className="tgrid top">
+            <Card className="pad complaint">
+              <div className="split">
                 <h3>
-                  <PackageSearch /> Swap reconstruction
+                  <MessageSquareText /> Customer complaint
                 </h3>
+                {s.incident && (
+                  <span className="chip mono">{s.incident.id}</span>
+                )}
+              </div>
+              {done ? (
                 <p>
-                  Each arrow is an item that went into another customer's box.
-                  Orange is the customer who complained.
+                  All {s.total} incidents at {s.facility} are closed. Reset or
+                  switch warehouse to continue.
                 </p>
-              </div>
-              <AnimatePresence mode="wait">
-                <motion.span
-                  key={view}
-                  className={"chip " + (view === "on" ? "blue" : "")}
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                >
-                  {view === "on" ? "With memory" : "Generic rule"}
-                </motion.span>
-              </AnimatePresence>
-            </div>
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={view + last.incident + last.on.playbook.sources.join()}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.25 }}
-              >
-                <Graph r={r} scanning={running} />
-              </motion.div>
-            </AnimatePresence>
-          </Card>
-
-          <Card className="customers" delay={0.08}>
-            <div className="split pad">
-              <h3>
-                <TriangleAlert /> Customers who have not complained yet
-              </h3>
-              <span className="chip blue">{r.flagged.length}</span>
-            </div>
-            <LayoutGroup>
-              <div className="rows">
-                <AnimatePresence initial={false} mode="popLayout">
-                  {r.flagged.map((f, i) => (
-                    <motion.div
-                      layout
-                      key={f.order}
-                      className="crow"
-                      initial={{ opacity: 0, x: -12 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{
-                        opacity: 0,
-                        x: 12,
-                        transition: { duration: 0.18 },
-                      }}
-                      transition={{ duration: 0.45, ease, delay: 0.04 * i }}
+              ) : (
+                <>
+                  <div className={"quote " + (running ? "reading" : "")}>
+                    <textarea
+                      aria-label="Complaint"
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                    />
+                  </div>
+                  <div className="row wrap">
+                    <button
+                      className="primary go"
+                      disabled={!!busy || running || !text.trim()}
+                      onClick={investigate}
                     >
-                      <div className="who">
-                        <span className="avatar">{initials(f.customer)}</span>
-                        <div>
-                          <b>{f.customer}</b>
-                          <small>
-                            #{f.order} · {f.city}
-                          </small>
-                        </div>
-                      </div>
-                      <div className="swap">
-                        <span className="was">{f.expected_name}</span>
-                        <span className="arrow">→</span>
-                        <b>{f.likely_name}</b>
-                        <small>
-                          Stn {f.station} · packed {time(f.packed)}
-                        </small>
-                      </div>
-                      <div className="ev">
-                        <span
-                          className={
-                            "evtag " +
-                            (f.evidence.startsWith("Implied") ? "soft" : "")
-                          }
-                        >
-                          {f.evidence}
-                        </span>
-                        <small>
-                          {f.measured} g on scale · {f.weight_expected} g
-                          expected · {f.weight_likely} g fits
-                        </small>
-                      </div>
-                      <div className="confcol">
-                        <div className="conf">
-                          <motion.i
-                            initial={{ width: 0 }}
-                            animate={{ width: f.confidence * 100 + "%" }}
-                            transition={{
-                              duration: 0.8,
-                              ease,
-                              delay: 0.1 + 0.04 * i,
-                            }}
-                          />
-                        </div>
-                        <small>
-                          {Math.round(f.confidence * 100)}% confident
-                        </small>
-                      </div>
-                      <div className="money">{inr(f.exposure)}</div>
-                      <button
-                        className="draftbtn"
-                        onClick={async () => {
-                          try {
-                            C(false);
-                            D(
-                              await request(base + sid + "/draft", {
-                                order: f.order,
-                              }),
-                            );
-                          } catch (e) {
-                            E(String(e));
-                          }
-                        }}
+                      {running ? <span className="spin" /> : <ScanSearch />}
+                      {running ? "Investigating" : "Find affected customers"}
+                    </button>
+                  </div>
+                  <AnimatePresence mode="wait">
+                    {running ? (
+                      <motion.p
+                        key="pending"
+                        className="pending"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
                       >
-                        <MessageSquareText /> Draft message
-                      </button>
+                        <span className="spin dark" />
+                        {mode === "LIVE"
+                          ? "Reading the complaint and querying Hindsight Cloud…"
+                          : "Reading the complaint and reconstructing…"}
+                      </motion.p>
+                    ) : !last ? (
+                      <motion.ol
+                        key="how"
+                        className="how"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                      >
+                        {[
+                          ["Investigate", "Find everyone the same failure hit"],
+                          [
+                            "Verify",
+                            "Open flagged cartons, retain what is true",
+                          ],
+                          ["Learn", "The next complaint uses that memory"],
+                        ].map(([t, d], i) => (
+                          <li key={t}>
+                            <b>{i + 1}</b>
+                            <div>
+                              <span>{t}</span>
+                              <small>{d}</small>
+                            </div>
+                          </li>
+                        ))}
+                      </motion.ol>
+                    ) : (
+                      last && (
+                        <motion.div
+                          key={"parsed" + last.incident}
+                          className="parsed"
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.35, ease }}
+                        >
+                          <span>
+                            Order <b>#{last.on.complaint.order}</b>
+                          </span>
+                          <span>
+                            Ordered <b>{last.on.complaint.expected_name}</b>
+                          </span>
+                          <span className="warn">
+                            Received <b>{last.on.complaint.received_name}</b>
+                          </span>
+                          <span>
+                            Stn {last.on.complaint.station} · Printer{" "}
+                            {last.on.complaint.printer}
+                          </span>
+                          <ol className="steps real">
+                            {last.steps.map((st, i) => (
+                              <motion.li
+                                key={st.name}
+                                className="done"
+                                initial={{ opacity: 0, x: -6 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                transition={{ delay: 0.06 * i, ease }}
+                              >
+                                <i>
+                                  <Check />
+                                </i>
+                                <span>
+                                  {st.name}
+                                  {st.live && (
+                                    <em className="livechip">live</em>
+                                  )}
+                                  <small>{st.detail}</small>
+                                </span>
+                                <time>{st.ms} ms</time>
+                              </motion.li>
+                            ))}
+                          </ol>
+                        </motion.div>
+                      )
+                    )}
+                  </AnimatePresence>
+                </>
+              )}
+            </Card>
+
+            <Card className="pad kpis three" delay={0.06}>
+              <Kpi
+                icon={<TriangleAlert />}
+                label="Silent customers found"
+                value={r ? r.flagged.length : null}
+                note={
+                  r && other
+                    ? `${view === "on" ? "Memory off" : "Memory on"} finds ${other.flagged.length}`
+                    : "Run an investigation"
+                }
+                tone="accent"
+                loading={running}
+              />
+              <Kpi
+                icon={<Gauge />}
+                label="Caught before they complain"
+                value={r ? r.exposure : null}
+                money
+                note={
+                  r
+                    ? `${r.reviewed.length} records screened`
+                    : "Item value + pickup and reship"
+                }
+                loading={running}
+              />
+              <Kpi
+                icon={<Brain />}
+                label="Memories used"
+                value={
+                  last
+                    ? view === "on"
+                      ? r?.playbook.sources.length || 0
+                      : 0
+                    : null
+                }
+                note={
+                  last?.recall === "unavailable"
+                    ? "Recall unavailable, generic rule"
+                    : `${s.records.length} stored for ${s.facility}`
+                }
+                loading={running}
+              />
+            </Card>
+          </div>
+
+          <AnimatePresence mode="popLayout">
+            {s.closed && !last && (
+              <Card className="pad closed" key={"closed" + s.closed.incident}>
+                <div className="split">
+                  <h3>
+                    <CircleCheck /> {s.closed.incident} closed
+                  </h3>
+                  <span className="chip">{s.closed.mechanism}</span>
+                </div>
+                <div className="facts">
+                  {(
+                    [
+                      [
+                        s.closed.caught.length,
+                        "caught before complaint",
+                        "good",
+                      ],
+                      [s.closed.false_alarms.length, "false alarms", ""],
+                      [s.closed.late.length, "complained later", "late"],
+                      [s.closed.new.length, "memories retained", "memtone"],
+                    ] as const
+                  ).map(([n, label, tone], i) => (
+                    <motion.div
+                      key={label}
+                      className={"fact " + tone}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.08 * i + 0.1, ease }}
+                    >
+                      <b>{n}</b>
+                      <span>{label}</span>
                     </motion.div>
-                  ))}
-                </AnimatePresence>
-              </div>
-            </LayoutGroup>
-            {!r.flagged.length && (
-              <p className="pad empty">
-                No other customer is implicated by this search.
-                {view === "off" &&
-                  " The generic rule only looks near the complaint's station."}
-              </p>
-            )}
-          </Card>
-
-          <Card className="pad closebar" delay={0.1}>
-            <div>
-              <h3>
-                <CircleCheck /> Verify and learn
-              </h3>
-              <p>
-                Open the flagged cartons and wait for late complaints. Only what
-                is verified is retained, then the next complaint loads.
-              </p>
-            </div>
-            <button
-              className="primary"
-              disabled={!!busy || running}
-              onClick={close}
-            >
-              {busy === "close" ? <span className="spin" /> : <Check />}
-              {busy === "close"
-                ? "Retaining"
-                : "Open cartons and retain outcome"}
-            </button>
-          </Card>
-        </>
-      )}
-      {r?.error && <div className="notice">{r.error}</div>}
-
-      <div className="tgrid">
-        <Card className="pad memory" delay={0.06}>
-          <h3>
-            <Brain /> What Echo Trace remembered
-          </h3>
-          {last && (
-            <>
-              <div className="playbooks">
-                <div>
-                  <strong>Generic rule</strong>
-                  {last.off.playbook.summary.map((x) => (
-                    <p key={x}>{x}</p>
                   ))}
                 </div>
-                <motion.div
-                  className="learned"
-                  key={last.on.playbook.sources.join()}
-                  initial={{ opacity: 0.4 }}
-                  animate={{ opacity: 1 }}
-                >
-                  <strong>Learned for {s.facility}</strong>
-                  {last.on.playbook.summary.map((x, i) => (
-                    <p
-                      key={x}
-                      className={
-                        x !== last.off.playbook.summary[i] ? "diff" : ""
-                      }
-                    >
-                      {x}
+                <p>
+                  The next complaint is loaded. Investigate it to see the
+                  learned playbook at work.
+                </p>
+              </Card>
+            )}
+          </AnimatePresence>
+
+          {r && !r.error && last && (
+            <>
+              <Card className="pad" delay={0.04}>
+                <div className="split">
+                  <div>
+                    <h3>
+                      <PackageSearch /> Swap reconstruction
+                    </h3>
+                    <p>
+                      Each arrow is an item that went into another customer's
+                      box. Orange is the customer who complained.
                     </p>
-                  ))}
-                </motion.div>
-              </div>
-              {last.on.playbook.notes.length > 0 && (
-                <ul className="notes">
-                  {last.on.playbook.notes.map((n) => (
-                    <li key={n}>{n}</li>
-                  ))}
-                </ul>
-              )}
+                  </div>
+                  <AnimatePresence mode="wait">
+                    <motion.span
+                      key={view}
+                      className={"chip " + (view === "on" ? "blue" : "")}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                    >
+                      {view === "on" ? "With memory" : "Generic rule"}
+                    </motion.span>
+                  </AnimatePresence>
+                </div>
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={view + last.incident + last.on.playbook.sources.join()}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.25 }}
+                  >
+                    <Graph r={r} scanning={running} />
+                  </motion.div>
+                </AnimatePresence>
+              </Card>
+
+              <Card className="customers" delay={0.08}>
+                <div className="split pad">
+                  <h3>
+                    <TriangleAlert /> Customers who have not complained yet
+                  </h3>
+                  <span className="hint">
+                    Probable = two independent signals · Possible = one, open
+                    the carton first · click a row for evidence
+                  </span>
+                </div>
+                <LayoutGroup>
+                  <div className="rows">
+                    <AnimatePresence initial={false} mode="popLayout">
+                      {r.flagged.map((f, i) => (
+                        <motion.div
+                          layout
+                          key={f.order}
+                          className={"crow " + (open === f.order ? "open" : "")}
+                          onClick={() => O(open === f.order ? null : f.order)}
+                          initial={{ opacity: 0, x: -12 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{
+                            opacity: 0,
+                            x: 12,
+                            transition: { duration: 0.18 },
+                          }}
+                          transition={{ duration: 0.45, ease, delay: 0.04 * i }}
+                        >
+                          <div className="who">
+                            <span className="avatar">
+                              {initials(f.customer)}
+                            </span>
+                            <div>
+                              <b>{f.customer}</b>
+                              <small>
+                                #{f.order} · {f.city}
+                              </small>
+                            </div>
+                          </div>
+                          <div className="swap">
+                            <span className="was">{f.expected_name}</span>
+                            <span className="arrow">→</span>
+                            <b>{f.likely_name}</b>
+                            <small>
+                              Stn {f.station} · packed {time(f.packed)}
+                            </small>
+                          </div>
+                          <div className="ev">
+                            <span className={"tier " + f.tier.toLowerCase()}>
+                              {f.tier}
+                            </span>
+                            <span
+                              className={
+                                "evtag " +
+                                (f.evidence.startsWith("Implied") ? "soft" : "")
+                              }
+                            >
+                              {f.evidence}
+                            </span>
+                            <small>
+                              {f.measured} g on scale · {f.weight_expected} g
+                              expected · {f.weight_likely} g fits
+                            </small>
+                          </div>
+                          <div className="confcol">
+                            <div className="conf">
+                              <motion.i
+                                initial={{ width: 0 }}
+                                animate={{ width: f.confidence * 100 + "%" }}
+                                transition={{
+                                  duration: 0.8,
+                                  ease,
+                                  delay: 0.1 + 0.04 * i,
+                                }}
+                              />
+                            </div>
+                            <small>
+                              {Math.round(f.confidence * 100)}% confident
+                            </small>
+                          </div>
+                          <div className="money">{inr(f.exposure)}</div>
+                          <button
+                            className="draftbtn"
+                            disabled={f.tier === "Possible"}
+                            title={
+                              f.tier === "Possible"
+                                ? "One signal only. Open the carton before contacting the customer."
+                                : "Draft a proactive message for approval"
+                            }
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              try {
+                                C(false);
+                                D(
+                                  await request(base + sid + "/draft", {
+                                    order: f.order,
+                                  }),
+                                );
+                              } catch (e) {
+                                E(String(e));
+                              }
+                            }}
+                          >
+                            <MessageSquareText />{" "}
+                            {f.tier === "Possible"
+                              ? "Check carton"
+                              : "Draft message"}
+                          </button>
+                          <AnimatePresence initial={false}>
+                            {open === f.order && (
+                              <motion.div
+                                className="breakdown"
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: "auto" }}
+                                exit={{ opacity: 0, height: 0 }}
+                                transition={{ duration: 0.3, ease }}
+                              >
+                                {f.breakdown.map((b) => (
+                                  <div key={b.k}>
+                                    <strong>{b.k}</strong>
+                                    <span>{b.v}</span>
+                                  </div>
+                                ))}
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                  </div>
+                </LayoutGroup>
+                {!r.flagged.length && (
+                  <p className="pad empty">
+                    No other customer is implicated by this search.
+                    {view === "off" &&
+                      " The generic rule only looks near the complaint's station."}
+                  </p>
+                )}
+              </Card>
+
+              <Card className="pad closebar" delay={0.1}>
+                <div>
+                  <h3>
+                    <CircleCheck /> Verify and learn
+                  </h3>
+                  <p>
+                    Open the flagged cartons and wait for late complaints. Only
+                    what is verified is retained, then the next complaint loads.
+                  </p>
+                </div>
+                <button
+                  className="primary"
+                  disabled={!!busy || running}
+                  onClick={close}
+                >
+                  {busy === "close" ? <span className="spin" /> : <Check />}
+                  {busy === "close"
+                    ? "Retaining"
+                    : "Open cartons and retain outcome"}
+                </button>
+              </Card>
             </>
           )}
-          <Memories
-            s={s}
-            recalled={recalled}
-            fresh={fresh}
-            busy={!!busy}
-            toggle={(id) => call(sid + "/toggle", { id }, "toggle")}
-          />
-        </Card>
-        <div className="stack">
-          <Curve s={s} />
-          <Card className="pad profile" delay={0.06}>
-            <div className="split">
+          {r?.error && <div className="notice">{r.error}</div>}
+
+          <div className="tgrid">
+            <Card className="pad memory" delay={0.06}>
               <h3>
-                <Sparkles /> Facility profile
+                <Brain /> What Echo Trace remembered
               </h3>
-              <button
-                className="ghostbtn"
-                disabled={!!busy || !s.records.length}
-                onClick={() => call(sid + "/reflect", {}, "reflect")}
-              >
-                {busy === "reflect" ? (
-                  <span className="spin dark" />
-                ) : (
-                  <Sparkles />
+              {last && (
+                <>
+                  <div className="playbooks">
+                    <div>
+                      <strong>Generic rule</strong>
+                      {last.off.playbook.summary.map((x) => (
+                        <p key={x}>{x}</p>
+                      ))}
+                    </div>
+                    <motion.div
+                      className="learned"
+                      key={last.on.playbook.sources.join()}
+                      initial={{ opacity: 0.4 }}
+                      animate={{ opacity: 1 }}
+                    >
+                      <strong>Learned for {s.facility}</strong>
+                      {last.on.playbook.summary.map((x, i) => (
+                        <p
+                          key={x}
+                          className={
+                            x !== last.off.playbook.summary[i] ? "diff" : ""
+                          }
+                        >
+                          {x}
+                        </p>
+                      ))}
+                    </motion.div>
+                  </div>
+                  {last.on.playbook.notes.length > 0 && (
+                    <ul className="notes">
+                      {last.on.playbook.notes.map((n) => (
+                        <li key={n}>{n}</li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+              <Memories
+                s={s}
+                recalled={recalled}
+                fresh={fresh}
+                busy={!!busy}
+                toggle={(id) => call(sid + "/toggle", { id }, "toggle")}
+              />
+            </Card>
+            <div className="stack">
+              <Card className="pad profile" delay={0.06}>
+                <div className="split">
+                  <h3>
+                    <Sparkles /> Reflect
+                  </h3>
+                  <button
+                    className="ghostbtn"
+                    disabled={!!busy || !s.records.length}
+                    onClick={() => call(sid + "/reflect", {}, "reflect")}
+                  >
+                    {busy === "reflect" ? (
+                      <span className="spin dark" />
+                    ) : (
+                      <Sparkles />
+                    )}
+                    Reflect and update plan
+                  </button>
+                </div>
+                <AnimatePresence mode="wait">
+                  <motion.p
+                    key={s.reflection || "empty"}
+                    className={"reflection " + (s.reflection ? "" : "muted")}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                  >
+                    {s.reflection ||
+                      "Reflect reasons over every verified memory for this warehouse and returns a structured belief. Echo Trace applies it only where opened cartons back it up."}
+                  </motion.p>
+                </AnimatePresence>
+                {s.belief && (
+                  <div className="belief">
+                    {Object.entries(s.belief)
+                      .filter(([k]) => k !== "summary")
+                      .map(([k, v]) => (
+                        <span key={k}>
+                          {k.replace("_", " ")}{" "}
+                          <b>
+                            {Array.isArray(v)
+                              ? v.join(", ") || "none"
+                              : String(v)}
+                          </b>
+                        </span>
+                      ))}
+                  </div>
                 )}
-                {s.live ? "Hindsight Reflect" : "Reflect"}
-              </button>
+              </Card>
+              <Activity s={s} />
             </div>
-            <AnimatePresence mode="wait">
-              <motion.p
-                key={s.reflection || "empty"}
-                className={"reflection " + (s.reflection ? "" : "muted")}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-              >
-                {s.reflection ||
-                  "After an incident closes, Reflect summarises how this warehouse fails."}
-              </motion.p>
-            </AnimatePresence>
-            {bench && <Bench e={bench} />}
-          </Card>
-        </div>
-      </div>
+          </div>
+        </>
+      )}
 
       <AnimatePresence>
         {toast && (
@@ -1067,9 +1211,9 @@ function Graph({ r, scanning }: { r: Result; scanning: boolean }) {
   const W = 1000,
     lane = 92,
     H = Math.max(160, stations.length * lane + 50);
-  const step = (W - 140) / Math.max(1, visible.length - 1);
+  const step = (W - 200) / Math.max(1, visible.length - 1);
   const xAt = (i: number) =>
-    90 + (visible.length > 1 ? i * step : (W - 140) / 2);
+    150 + (visible.length > 1 ? i * step : (W - 200) / 2);
   const pos = useMemo(() => {
     const m: Record<string, [number, number]> = {};
     visible.forEach((c, i) => {
@@ -1380,45 +1524,208 @@ function Curve({ s }: { s: Session }) {
   );
 }
 
+const STRATS: [string, string][] = [
+  ["memory_on", "Echo Trace with memory"],
+  ["fixed_rule", "Fixed expert rule"],
+  ["memory_off", "Same agent, memory off"],
+  ["check_all", "Weigh every parcel"],
+];
+
 function Bench({ e }: { e: Eval }) {
-  const t = e.totals;
-  const rows: [string, string][] = [
-    ["memory_on", "Echo Trace with memory"],
-    ["memory_off", "Same agent, memory off"],
-    ["check_all", "Weigh every parcel"],
-  ];
-  const max = Math.max(
-    ...rows.map(([k]) => t[k].found_after_first / t[k].silent_after_first),
-  );
   return (
-    <div className="bench">
-      <strong>Benchmark · 16 sealed incidents, 2 warehouses</strong>
-      {rows.map(([k, name], i) => {
-        const p = t[k].found_after_first / t[k].silent_after_first;
-        return (
-          <div key={k} className={"brow " + (k === "memory_on" ? "best" : "")}>
-            <div className="split">
-              <span>{name}</span>
-              <span>
-                <b>{Math.round(p * 100)}%</b> found ·{" "}
-                {t[k].false_alarms.toLocaleString("en-IN")} false alarms
-              </span>
-            </div>
-            <div className="bar">
-              <motion.i
-                initial={{ width: 0 }}
-                whileInView={{ width: (p / max) * 100 + "%" }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.9, ease, delay: 0.1 * i }}
-              />
-            </div>
+    <div className="benches">
+      {(
+        [
+          ["totals", "HYD-01 + BLR-02", "Sites the agent was built against"],
+          [
+            "held_out",
+            "PUN-03 (unseen)",
+            "Added after tuning: 6 stations, day-shift swaps, heavier scale drift",
+          ],
+        ] as const
+      ).map(([key, title, sub]) => (
+        <div key={key} className="bench">
+          <div>
+            <strong>{title}</strong>
+            <small>{sub}</small>
           </div>
-        );
-      })}
+          {STRATS.map(([k, name], i) => {
+            const t = e[key][k];
+            return (
+              <div
+                key={k}
+                className={"brow " + (k === "memory_on" ? "best" : "")}
+              >
+                <div className="split">
+                  <span>{name}</span>
+                  <span>
+                    F1 <b>{t.f1.toFixed(2)}</b> · found {t.found_after_first}/
+                    {t.silent_after_first} ·{" "}
+                    {t.false_alarms.toLocaleString("en-IN")} false alarms
+                  </span>
+                </div>
+                <div className="bar">
+                  <motion.i
+                    initial={{ width: 0 }}
+                    whileInView={{ width: t.f1 * 100 + "%" }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.9, ease, delay: 0.08 * i }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ))}
       <small>
-        Found after the first incident. Synthetic data, computed by
-        api/trace/evaluate.py.
+        Scored on every incident after the first at each site, {e.incidents}{" "}
+        incidents per site, synthetic data. Run python -m api.trace.evaluate to
+        reproduce.
       </small>
     </div>
+  );
+}
+
+function Evaluation({
+  s,
+  bench,
+  busy,
+  fastForward,
+}: {
+  s: Session;
+  bench?: Eval;
+  busy: boolean;
+  fastForward: () => void;
+}) {
+  return (
+    <div className="evalpage">
+      <div className="tgrid">
+        <Curve s={s} />
+        <Card className="pad" delay={0.05}>
+          <h3>
+            <FastForward /> Replay incidents
+          </h3>
+          <p>
+            Investigates, verifies and retains the next three incidents at{" "}
+            {s.facility} with live memory calls, so the learning curve fills
+            without clicking through each one.
+          </p>
+          <button
+            className="primary"
+            disabled={busy || s.index >= s.total}
+            onClick={fastForward}
+          >
+            {busy ? <span className="spin" /> : <FastForward />} Fast-forward 3
+            incidents
+          </button>
+          {s.history.length > 0 && (
+            <table className="hist">
+              <thead>
+                <tr>
+                  <th>Incident</th>
+                  <th>With memory</th>
+                  <th>Memory off</th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.history.map((h) => (
+                  <tr key={h.incident}>
+                    <td>{h.incident}</td>
+                    <td>
+                      <b>
+                        {h.on.found}/{h.on.silent}
+                      </b>
+                    </td>
+                    <td>
+                      {h.off.found}/{h.off.silent}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      </div>
+      <Card className="pad" delay={0.1}>
+        <h3>
+          <Gauge /> Benchmark
+        </h3>
+        <p>
+          Same sealed incidents for every strategy. Only Echo Trace with memory
+          learns between incidents.
+        </p>
+        {bench ? <Bench e={bench} /> : <div className="skeleton tall" />}
+      </Card>
+    </div>
+  );
+}
+
+function Activity({ s }: { s: Session }) {
+  const [openAt, setOpen] = useState<string | null>(null);
+  return (
+    <Card className="pad activity" delay={0.1}>
+      <div className="split">
+        <h3>
+          <Layers /> Hindsight activity
+        </h3>
+        <span className={"chip " + (s.live ? "green" : "")}>
+          {s.live ? "Live" : "Simulated"}
+        </span>
+      </div>
+      <small className="bankid">bank {s.bank}</small>
+      <div className="ops">
+        {s.log.length === 0 && <p className="empty">No calls yet.</p>}
+        {s.log.map((x, i) => {
+          const key = x.at + x.op + i;
+          return (
+            <div
+              key={key}
+              className={"op " + (x.failed ? "failed" : "")}
+              onClick={() => setOpen(openAt === key ? null : key)}
+            >
+              <div className="split">
+                <span className="opname">
+                  <i className={"dot " + x.op} />
+                  {x.op}
+                  {x.live && !x.failed && <em className="livechip">live</em>}
+                </span>
+                <time>{x.failed ? "failed" : `${x.ms} ms`}</time>
+              </div>
+              <small>
+                {x.failed
+                  ? x.error
+                  : x.op === "retain"
+                    ? `${x.docs?.length || 0} memories · ${x.docs?.join(", ")}`
+                    : x.op === "recall"
+                      ? `${x.hits?.length || 0} results returned`
+                      : x.op === "reflect"
+                        ? x.structured
+                          ? "structured belief returned"
+                          : "profile returned"
+                        : "memory bank ready"}
+                {x.tokens
+                  ? ` · ${x.tokens.toLocaleString("en-IN")} tokens`
+                  : ""}
+              </small>
+              <AnimatePresence initial={false}>
+                {openAt === key && x.hits && x.hits.length > 0 && (
+                  <motion.ul
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                  >
+                    {x.hits.map((h, j) => (
+                      <li key={j}>
+                        <b>{h.doc || h.type}</b> {h.text}
+                      </li>
+                    ))}
+                  </motion.ul>
+                )}
+              </AnimatePresence>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }

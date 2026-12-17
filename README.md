@@ -2,17 +2,42 @@
 
 **One customer complains about a wrong delivery. Echo Trace finds every other customer who got the wrong item, before they complain.**
 
-When a label printer restarts or a night shift mixes up cartons, one complaint is the visible part of a bigger failure. Echo Trace starts from that complaint and reconstructs the label swaps from packing and scale records. It then lists the silent customers with evidence and the money at risk, and drafts proactive messages for a person to approve. Every verified outcome is retained in **Hindsight**, so the agent learns how each warehouse fails. After one incident it searches in the right place, corrects drifting scales and stops raising false alarms.
+When a label printer restarts or a night shift mixes up cartons, one complaint is the visible part of a bigger failure. Echo Trace starts from that complaint and reconstructs the label swaps from packing and scale records. It lists the silent customers with evidence and the money at risk, and drafts proactive messages for a person to approve. Every verified outcome is retained in **[Hindsight](https://github.com/vectorize-io/hindsight)**, so the agent learns how each warehouse fails. After one incident it searches in the right place, corrects drifting scales and stops raising false alarms.
 
-| After the first incident (16 sealed synthetic incidents) | Found | False alarms |
+| Scored after the first incident at each site, synthetic data | F1, sites built against | F1, unseen site |
 |---|---:|---:|
-| Echo Trace with memory | **93%** | **1** |
-| Same agent, memory off | 23% | 4 |
-| Weigh every parcel | 85% | 1,790 |
+| Echo Trace with memory | **0.99** | **0.92** |
+| Fixed expert rule | 0.66 | 0.28 |
+| Same agent, memory off | 0.31 | 0.32 |
+| Weigh every parcel (thousands of false alarms) | 0.03 | 0.05 |
 
-How the memory works, what is retained, and the limits: [docs/trace.md](docs/trace.md).
+How the memory works, how Reflect is checked, the live proof and the limits: [docs/trace.md](docs/trace.md).
 
-## Quick start (any OS)
+## Architecture
+
+```
+complaint ──► reader (Groq gpt-oss-120b, validated · rules fallback)
+                 │
+                 ▼
+        Hindsight recall  ◄── tags: facility        ┌──────────────────────┐
+                 │                                  │ Hindsight Cloud bank │
+                 ▼                                  │  per session+site    │
+   search plan from recalled memories ◄── Reflect ──┤  retain · recall ·   │
+   (+ Reflect belief, only where verified)          │  reflect (schema)    │
+                 │                                  └──────────▲───────────┘
+                 ▼                                             │
+   swap reconstruction (weights + mechanism + assignment)      │
+                 │                                             │
+                 ▼                                             │
+   silent customers: Probable / Possible, evidence, ₹          │
+                 │                                             │
+                 ▼                                             │
+   operator opens cartons, late complaints ──► verified memories (retain_batch)
+```
+
+Backend: FastAPI + SQLite (`api/trace/`). Frontend: React 19 + Motion (`src/Trace.tsx`). Memory: `hindsight-client`. Evaluation: `api/trace/evaluate.py`.
+
+## Quick start (any OS, Python 3.13, Node 20+)
 
 ```sh
 python start.py --rehearsal        # no accounts needed, simulated recall
@@ -20,17 +45,18 @@ python start.py --rehearsal        # no accounts needed, simulated recall
 
 Open http://127.0.0.1:8100. The app opens on **Silent customers**.
 
-For live memory, copy `.env.example` to `.env` and set `HINDSIGHT_BASE_URL=https://api.hindsight.vectorize.io` and `HINDSIGHT_API_KEY`. Optionally set `GROQ_API_KEY` for model-assisted complaint reading and message drafting. Then run `python start.py`.
+For live memory, copy `.env.example` to `.env` and set `HINDSIGHT_BASE_URL=https://api.hindsight.vectorize.io` and `HINDSIGHT_API_KEY`. Optionally set `GROQ_API_KEY` for model-assisted complaint reading and message drafting. Then run `python start.py`, and check the live path with `python tools/live_check.py`, which prints PASS or FAIL.
 
 ### 60-second demo
 
-1. Pick **HYD-01 · Hyderabad** and press **Find affected customers**. Memory is empty, so the generic rule finds only part of the chain.
-2. Press **Open cartons and retain outcome**. Verified facts, such as the mechanism and the scale reading, are retained.
-3. On the next complaint press **Find affected customers** again. The playbook now searches the printer queue after the restart, and the swap chain lights up across stations.
-4. Toggle **Memory off** to compare. Then **Turn off** the Mechanism memory and watch the result fall back.
-5. Use **Fast-forward 3 incidents** and **Reflect** to see the learning curve and the facility profile. Switch to **BLR-02**, which fails in a completely different way: night-shift pair swaps.
+1. The header says **LIVE**. Pick **HYD-01 · Hyderabad** and press **Find affected customers**. Memory is empty, so the generic rule finds only part of the chain.
+2. Press **Open cartons and retain outcome**. The toast and the Hindsight activity panel show the verified memories being retained.
+3. On the next complaint press **Find affected customers** again. Recall returns this warehouse's history, the plan switches to the printer queue after the restart, and the swap chain lights up across stations.
+4. Flip **Memory off** to compare. Then switch off the Mechanism memory and watch the result fall back.
+5. Press **Reflect and update plan**. Reflect returns a structured belief, and the plan shows what was applied and what was rejected.
+6. Open **Evaluation** for the learning curve, the benchmark and the unseen site **PUN-03**.
 
-The original warehouse inspection workstation (Dispatch, Investigations, Memory, Compare) is unchanged and documented below.
+The original warehouse inspection workstation (Dispatch, Investigations, Memory, Compare) is still in the code. Open the app with `?lab` to see it.
 
 ---
 

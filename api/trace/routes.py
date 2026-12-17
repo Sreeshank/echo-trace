@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import time
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Literal
@@ -65,6 +66,9 @@ def _view(s: dict) -> dict:
         total=INCIDENTS,
         memory=store.label,
         live=store.live,
+        mode="LIVE" if store.live else "REHEARSAL",
+        bank=bank(s["id"], s["facility"]),
+        log=s.get("log", [])[-14:][::-1],
         llm=llm.MODEL if llm.KEY else None,
         incident=None
         if not pub
@@ -80,11 +84,12 @@ def _view(s: dict) -> dict:
         last=s.get("last"),
         closed=s.get("closed"),
         reflection=s.get("reflection", ""),
+        belief=s.get("belief"),
     )
 
 
 class Start(BaseModel):
-    facility: Literal["HYD-01", "BLR-02"] = "HYD-01"
+    facility: Literal["HYD-01", "BLR-02", "PUN-03"] = "HYD-01"
 
 
 class Complaint(BaseModel):
@@ -113,9 +118,12 @@ def start(data: Start):
         records=[],
         disabled=[],
         history=[],
+        log=[],
     )
-    if store.live:
-        store.ensure(bank(s["id"], s["facility"]))
+    try:
+        s["log"].append(store.ensure(bank(s["id"], s["facility"])))
+    except Exception as e:
+        s["log"].append(_failed("create_bank", e))
     _save(s)
     return _view(s)
 
@@ -125,50 +133,103 @@ def view(sid: str):
     return _view(_load(sid))
 
 
-def _run(s, text_in: str):
+def _failed(op: str, e: Exception) -> dict:
+    return dict(
+        op=op,
+        ms=0,
+        live=store.live,
+        failed=True,
+        error=str(e)[:160],
+        at=datetime.now(UTC).isoformat(timespec="seconds"),
+    )
+
+
+def _run(s, text_in: str, parsed: dict | None = None):
+    """One investigation. Every step is timed so the UI shows real work, not a script."""
     inc = _incident(s)
     pub = inc.public()
     raw = text_in.strip() or pub["complaint_text"]
-    parsed = llm.parse(raw, pub["orders"]) or (
-        parse_complaint(raw, pub["orders"]) | {"reader": "Rules"}
-    )
+    steps = []
+    t0 = time.perf_counter()
+    if parsed is None:
+        parsed = llm.parse(raw, pub["orders"]) or (
+            parse_complaint(raw, pub["orders"]) | {"reader": "Rules"}
+        )
     if not parsed.get("order") or not parsed.get("received"):
         raise HTTPException(
             422,
             "Could not find an order number and the item received in that complaint.",
         )
-    if (
-        next(o["sku"] for o in pub["orders"] if o["order"] == parsed["order"])
-        == parsed["received"]
-    ):
+    expected = next((o for o in pub["orders"] if o["order"] == parsed["order"]), None)
+    if expected and expected["sku"] == parsed["received"]:
         raise HTTPException(
             422,
             "The complaint names the item that was ordered. Which item actually arrived?",
         )
+    steps.append(
+        dict(
+            name="Read the complaint",
+            ms=round((time.perf_counter() - t0) * 1000),
+            detail=f"Order #{parsed['order']}, received {CATALOG[parsed['received']][0]} · {parsed['reader']}",
+        )
+    )
     query = (
         f"Warehouse {s['facility']} wrong delivery: order {parsed['order']} expected "
-        f"{next(o['item'] for o in pub['orders'] if o['order'] == parsed['order'])}, received {CATALOG[parsed['received']][0]}. "
+        f"{expected['item']}, received {CATALOG[parsed['received']][0]}. "
         "Which past failure patterns, spread windows and scale readings apply?"
     )
+    t0 = time.perf_counter()
     try:
-        recalled = store.recall(
+        recalled, receipt = store.recall(
             bank(s["id"], s["facility"]), s["facility"], query, s["records"]
         )
         status = "ok"
-    except Exception:
-        recalled, status = [], "unavailable"
+    except Exception as e:
+        recalled, status, receipt = [], "unavailable", _failed("recall", e)
+    s.setdefault("log", []).append(receipt)
+    steps.append(
+        dict(
+            name="Recall this warehouse's history",
+            ms=round((time.perf_counter() - t0) * 1000),
+            detail=(
+                f"{len(receipt.get('hits', []))} results, {len(recalled)} verified memories matched"
+                if status == "ok"
+                else "Hindsight unavailable, generic rule used"
+            ),
+            live=receipt.get("live", False),
+        )
+    )
+    t0 = time.perf_counter()
     active = [r for r in s["records"] if r["id"] in recalled]
-    pb = learn.playbook(active, set(s["disabled"]))
+    belief = s.get("belief") if "reflect" not in s["disabled"] else None
+    pb = learn.playbook(active, set(s["disabled"]), belief)
+    steps.append(
+        dict(
+            name="Build the search plan",
+            ms=round((time.perf_counter() - t0) * 1000),
+            detail=pb.describe()[0] if pb.sources else "No usable memory, generic rule",
+        )
+    )
+    t0 = time.perf_counter()
     on = investigate(pub, parsed, pb)
     off = investigate(pub, parsed, Playbook())
+    steps.append(
+        dict(
+            name="Reconstruct the swaps",
+            ms=round((time.perf_counter() - t0) * 1000),
+            detail=f"{len(on['reviewed'])} records screened, {len(on['flagged'])} customers flagged",
+        )
+    )
     return dict(
         text=raw,
         parsed=parsed,
         recalled=recalled,
         recall=status,
+        receipt=receipt,
         query=query,
         on=on,
         off=off,
+        steps=steps,
         incident=inc.id,
         at=datetime.now(UTC).isoformat(),
     )
@@ -192,14 +253,13 @@ def _close(s):
         raise HTTPException(409, "Investigate the complaint first.")
     out = learn.close(pub, truth, last["on"])
     recs = learn.memories(pub, truth, out, at=f"{inc.day}T23:30:00+05:30")
-    retained = []
-    for r in recs:
-        try:
-            store.retain(bank(s["id"], s["facility"]), r)
-            r["status"] = "Retained" if store.live else "Simulated"
-        except Exception:
-            r["status"] = "Failed"
-        retained.append(r)
+    try:
+        receipt = store.retain(bank(s["id"], s["facility"]), recs)
+        status = "Retained" if store.live else "Simulated"
+    except Exception as e:
+        receipt, status = _failed("retain", e), "Failed"
+    s.setdefault("log", []).append(receipt)
+    retained = [r | {"status": status} for r in recs]
     s["records"] += retained
     score = evaluate._score(inc, last["on"])
     score_off = evaluate._score(inc, last["off"])
@@ -221,7 +281,7 @@ def _close(s):
         new=[r["id"] for r in retained],
     )
     s["index"] += 1
-    s["last"], s["reflection"] = None, ""
+    s["last"] = None
 
 
 @router.post("/sessions/{sid}/close")
@@ -251,7 +311,7 @@ def toggle(sid: str, t: Toggle):
         else [*s["disabled"], t.id]
     )
     if s.get("last"):
-        s["last"] = _run(s, s["last"]["text"])
+        s["last"] = _run(s, s["last"]["text"], s["last"]["parsed"])
     _save(s)
     return _view(s)
 
@@ -262,22 +322,20 @@ def reflect(sid: str):
     if not s["records"]:
         raise HTTPException(409, "Close at least one incident first.")
     try:
-        s["reflection"] = (
-            store.reflect(bank(s["id"], s["facility"]), s["facility"], s["records"])
-            or "No profile yet."
+        text_out, belief, receipt = store.reflect(
+            bank(s["id"], s["facility"]), s["facility"], s["records"]
         )
-    except Exception:
+        s["reflection"], s["belief"] = text_out or "No profile yet.", belief
+    except Exception as e:
+        receipt = _failed("reflect", e)
         s["reflection"] = (
-            "Hindsight Reflect is unavailable right now. " + Rehearsal_profile(s)
+            "Hindsight Reflect is unavailable right now, so the plan uses recalled memories only."
         )
+    s.setdefault("log", []).append(receipt)
+    if s.get("last"):
+        s["last"] = _run(s, s["last"]["text"], s["last"]["parsed"])
     _save(s)
     return _view(s)
-
-
-def Rehearsal_profile(s):  # noqa: N802
-    from .store import Rehearsal
-
-    return Rehearsal().reflect("", s["facility"], s["records"])
 
 
 @router.post("/sessions/{sid}/draft")

@@ -279,8 +279,41 @@ def investigate(incident: dict, complaint: dict, pb: Playbook) -> dict:
         conf = 0.55 + 0.4 * min(1.0, max(0.0, fit_old - fit_new) / 3)
         if structural and not weight_says:
             conf = 0.62  # implied by the learned mechanism, weights inconclusive
+        # Probable needs two independent signals; Possible means one, so no message goes out on it alone
+        tier = (
+            "Probable"
+            if (weight_says and (structural or fit_old > 2.0))
+            else "Possible"
+        )
+        gap = abs((_t(o) - _t(target)).total_seconds()) / 60
+        link = (
+            "Same printer queue"
+            if o["printer"] == target["printer"] and pb.mode == "chain"
+            else "Back-to-back, same box size"
+            if pb.mode == "pair"
+            else "Same station"
+            if o["station"] == target["station"]
+            else "Same shift"
+        )
+        breakdown = [
+            dict(
+                k="Weight",
+                v=f"{o['measured']} g read · fits {CATALOG[sku][0].lower()} "
+                f"{'better' if fit_new < fit_old else 'no better'} ({fit_old:.1f} → {fit_new:.1f} tolerances)",
+            ),
+            dict(k="Time", v=f"{gap:.0f} min from the complaint's carton"),
+            dict(k="Link", v=link),
+            dict(
+                k="Memory",
+                v=f"{len(pb.sources)} recalled memories shaped this search"
+                if pb.sources
+                else "None, generic rule",
+            ),
+        ]
         flagged.append(
             dict(
+                tier=tier,
+                breakdown=breakdown,
                 order=o["order"],
                 customer=o["customer"],
                 city=o["city"],

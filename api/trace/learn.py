@@ -204,7 +204,108 @@ def memories(
     return recs
 
 
-def playbook(records: list[dict], disabled: set[str] = frozenset()) -> Playbook:
+BELIEF_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "mechanism": {
+            "type": "string",
+            "enum": ["chain", "pair", "general", "unknown"],
+            "description": "chain = labels shifted along a printer queue after a restart; "
+            "pair = back-to-back cartons swapped; general = anything else",
+        },
+        "spread_minutes": {
+            "type": "integer",
+            "description": "longest minutes after a printer restart that wrong labels were seen, 0 if not a printer issue",
+        },
+        "untrusted_stations": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "description": "stations whose dispatch scale reads heavy or light",
+        },
+        "summary": {"type": "string", "description": "one sentence for the operator"},
+    },
+    "required": ["mechanism", "spread_minutes", "untrusted_stations", "summary"],
+}
+
+
+def belief_from(records: list[dict]) -> dict:
+    """What a deterministic reflection would conclude. Used in rehearsal mode."""
+    pb = playbook(records)
+    mech = {"chain": "chain", "pair": "pair"}.get(pb.mode, "general")
+    cal = [r for r in records if r["kind"] == "Calibration" and abs(r["bias"]) >= 10]
+    return dict(
+        mechanism=mech,
+        spread_minutes=pb.minutes - 1 if mech == "chain" else 0,
+        untrusted_stations=sorted({r["station"] for r in cal}),
+        summary="; ".join(pb.notes) or "Not enough verified history yet.",
+    )
+
+
+def playbook(
+    records: list[dict], disabled: set[str] = frozenset(), belief: dict | None = None
+) -> Playbook:
+    """Search plan from recalled memories, optionally refined by a Reflect belief.
+
+    A belief is only applied where verified memories back it: its mechanism must
+    match at least one recalled Mechanism memory, and a station is only treated
+    as untrusted when opened cartons measured it.
+    """
+    pb = _from_memories(records, disabled)
+    if not belief or not pb.sources:
+        return pb
+    recs = [r for r in records if r["id"] not in disabled]
+    mechs = [r for r in recs if r["kind"] == "Mechanism"]
+    applied, rejected = [], []
+    want = belief.get("mechanism")
+    if want in {r["mechanism"] for r in mechs} and want != {
+        "chain": "chain",
+        "pair": "pair",
+    }.get(pb.mode, "general"):
+        alt = _from_memories(
+            [r for r in recs if r["kind"] != "Mechanism" or r["mechanism"] == want],
+            set(),
+        )
+        pb.scope, pb.mode, pb.minutes = alt.scope, alt.mode, alt.minutes
+        applied.append(f"mechanism set to {want}")
+    sm = belief.get("spread_minutes")
+    observed = max(
+        (r["minutes"] for r in mechs if r["mechanism"] == "chain"), default=0
+    )
+    if (
+        pb.mode == "chain"
+        and isinstance(sm, int)
+        and observed
+        and observed < sm <= observed + 3
+    ):
+        pb.minutes = sm + 1
+        applied.append(f"chain window widened to {sm} min")
+    elif want not in ("unknown", None) and want not in {r["mechanism"] for r in mechs}:
+        rejected.append(f"mechanism '{want}' has no verified incident behind it")
+    cal = [r for r in recs if r["kind"] == "Calibration"]
+    for st in belief.get("untrusted_stations") or []:
+        if st in pb.bias:
+            continue
+        rs = [r for r in cal if r["station"] == st]
+        n = sum(r["n"] for r in rs)
+        bias = sum(r["bias"] * r["n"] for r in rs) / n if n else 0.0
+        if n >= 2 and abs(bias) >= 10:
+            pb.bias[st] = round(bias, 1)
+            applied.append(f"Station {st} scale corrected {bias:+.0f} g on {n} cartons")
+        else:
+            rejected.append(
+                f"Station {st}: opened cartons read {bias:+.0f} g, scale kept"
+                if n
+                else f"Station {st}: never measured"
+            )
+    if applied:
+        pb.notes.append("Reflect applied: " + "; ".join(applied))
+        pb.sources.append("reflect")
+    if rejected:
+        pb.notes.append("Reflect rejected: " + "; ".join(rejected))
+    return pb
+
+
+def _from_memories(records: list[dict], disabled: set[str] = frozenset()) -> Playbook:
     recs = [r for r in records if r["id"] not in disabled]
     if not recs:
         return Playbook()

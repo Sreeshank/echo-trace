@@ -50,6 +50,14 @@ CITIES = {
         "Guntur",
     ],
     "BLR-02": ["Bengaluru", "Mysuru", "Hubballi", "Mangaluru", "Tumakuru", "Hosur"],
+    "PUN-03": [
+        "Pune",
+        "Pimpri-Chinchwad",
+        "Nashik",
+        "Kolhapur",
+        "Satara",
+        "Aurangabad",
+    ],
 }
 FACILITIES = {
     "HYD-01": dict(
@@ -58,6 +66,8 @@ FACILITIES = {
         printers={"P-A": [1, 2], "P-B": [3, 4]},
         bias_station=3,
         bias=38,
+        mode="chain",
+        start=(9, 0),
     ),
     "BLR-02": dict(
         city="Bengaluru",
@@ -65,8 +75,24 @@ FACILITIES = {
         printers={"P-C": [1, 2], "P-D": [3, 4]},
         bias_station=2,
         bias=34,
+        mode="pair",
+        shift="Night",
+        start=(22, 10),
+    ),
+    # Held out: never used while the agent was developed or tuned. Six stations,
+    # day-shift pair swaps, a heavier scale drift. Only the learner can adapt to it.
+    "PUN-03": dict(
+        city="Pune",
+        stations=[1, 2, 3, 4, 5, 6],
+        printers={"P-E": [1, 2, 3], "P-F": [4, 5, 6]},
+        bias_station=5,
+        bias=46,
+        mode="pair",
+        shift="Day",
+        start=(6, 5),
     ),
 }
+ORDERS_PER_DAY = 1200
 NOISE_G = 6
 
 
@@ -143,15 +169,14 @@ def generate(facility: str, index: int, seed: int = 7) -> Incident:
     rng = random.Random(f"{seed}-{facility}-{index}")
     fac = FACILITIES[facility]
     day = datetime(2026, 11, 2, tzinfo=IST) + timedelta(
-        days=index * 2 + (facility == "BLR-02")
+        days=index * 2 + list(FACILITIES).index(facility) % 2
     )
-    night = facility == "BLR-02"
-    start = day.replace(hour=22 if night else 9, minute=10 if night else 0)
+    start = day.replace(hour=fac["start"][0], minute=fac["start"][1])
     skus = list(CATALOG)
     orders: list[Order] = []
     queues = {p: 0 for p in fac["printers"]}
     clock = {s: start + timedelta(seconds=rng.randint(0, 90)) for s in fac["stations"]}
-    for n in range(480):
+    for n in range(ORDERS_PER_DAY):
         st = rng.choice(fac["stations"])
         clock[st] += timedelta(seconds=rng.randint(60, 150))
         t = clock[st]
@@ -160,7 +185,7 @@ def generate(facility: str, index: int, seed: int = 7) -> Incident:
         sku = rng.choice(skus)
         orders.append(
             Order(
-                order=f"{facility[:3]}{index:02d}{n:03d}{rng.randint(10, 99)}",
+                order=f"{facility[:3]}{index:02d}{n:04d}{rng.randint(10, 99)}",
                 customer=f"{rng.choice(FIRST)} {rng.choice(LAST)}",
                 city=rng.choice(CITIES[facility]),
                 sku=sku,
@@ -189,7 +214,7 @@ def generate(facility: str, index: int, seed: int = 7) -> Incident:
         return ts[0] + span * frac
 
     events, affected, decoys = [], [], []
-    if facility == "HYD-01":
+    if fac["mode"] == "chain":
         printer = rng.choice(list(fac["printers"]))
         restart = at(rng.uniform(0.25, 0.7))
         events.append(dict(printer=printer, event="restart", at=restart.isoformat()))
@@ -220,7 +245,7 @@ def generate(facility: str, index: int, seed: int = 7) -> Incident:
             )
         )
     else:
-        nights = [o for o in orders if o.shift == "Night"]
+        nights = [o for o in orders if o.shift == fac["shift"]]
         pairs = []
         for st in fac["stations"]:
             seq = [o for o in nights if o.station == st]
@@ -240,7 +265,7 @@ def generate(facility: str, index: int, seed: int = 7) -> Incident:
         for a, b in chosen:
             a.actual, b.actual = b.sku, a.sku
         affected = [o.order for pair in chosen for o in pair]
-        mechanism = f"Night-shift back-to-back swaps, {len(chosen)} pairs"
+        mechanism = f"{fac['shift']}-shift back-to-back swaps, {len(chosen)} pairs"
         events.append(
             dict(
                 printer=rng.choice(list(fac["printers"])),

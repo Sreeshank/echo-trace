@@ -25,10 +25,12 @@ const tabs = [
   "Compare",
   "Silent customers",
 ];
-const order = [4, 0, 1, 2, 3];
+// The original workstation pages stay available behind ?lab for reference.
+const lab = /[?&]lab\b/.test(location.search) || localStorage.lab === "1";
+const order = lab ? [4, 0, 1, 2, 3] : [4];
 const current = () => {
   const i = tabs.indexOf(decodeURIComponent(location.hash.slice(1)));
-  return i < 0 ? 4 : i;
+  return i < 0 || !order.includes(i) ? 4 : i;
 };
 function App() {
   const [tab, T] = useState(current),
@@ -174,7 +176,8 @@ function App() {
         (e.target as Element).closest("input,textarea,select")
       )
         return;
-      if (/^[1-5]$/.test(e.key)) go(order[+e.key - 1]);
+      if (/^[1-5]$/.test(e.key) && order[+e.key - 1] !== undefined)
+        go(order[+e.key - 1]);
     }
     window.addEventListener("hashchange", nav);
     window.addEventListener("keydown", key);
@@ -240,24 +243,26 @@ function App() {
             })}
           </nav>
           <div className="tools">
-            <button
-              className={
-                "connection " +
-                (s?.sync === "Indexed" && !offline ? "green" : "")
-              }
-              onClick={() => D("status")}
-            >
-              ●　
-              {offline
-                ? "Reconnecting"
-                : s?.mode === "rehearsal"
-                  ? "Rehearsal"
-                  : s?.mode === "disabled"
-                    ? "Memory off"
-                    : s
-                      ? "Hindsight · " + s.sync
-                      : "Connecting"}
-            </button>
+            {lab && (
+              <button
+                className={
+                  "connection " +
+                  (s?.sync === "Indexed" && !offline ? "green" : "")
+                }
+                onClick={() => D("status")}
+              >
+                ●　
+                {offline
+                  ? "Reconnecting"
+                  : s?.mode === "rehearsal"
+                    ? "Rehearsal"
+                    : s?.mode === "disabled"
+                      ? "Memory off"
+                      : s
+                        ? "Hindsight · " + s.sync
+                        : "Connecting"}
+              </button>
+            )}
             <button aria-label="Demo menu" onClick={() => D("help")}>
               <CircleHelp />
             </button>
