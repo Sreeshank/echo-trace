@@ -43,7 +43,7 @@ Backend: FastAPI + SQLite (`api/trace/`). Frontend: React 19 + Motion (`src/Trac
 python start.py --rehearsal        # no accounts needed, simulated recall
 ```
 
-Open http://127.0.0.1:8100. The app opens on **Silent customers**.
+Open http://127.0.0.1:8100. The app opens on the 3D **Dispatch** view, with the Hindsight loop and benchmark scores at the top. Press **Run live investigation** to go to **Silent customers**.
 
 For live memory, copy `.env.example` to `.env` and set `HINDSIGHT_BASE_URL=https://api.hindsight.vectorize.io` and `HINDSIGHT_API_KEY`. Optionally set `GROQ_API_KEY` for model-assisted complaint reading and message drafting. Then run `python start.py`, and check the live path with `python tools/live_check.py`, which prints PASS or FAIL.
 

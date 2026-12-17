@@ -613,3 +613,88 @@ main > .enter {
 nav a {
   white-space: nowrap;
 }
+
+/* At-a-glance row on the home (3D) page */
+.glance {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px 28px;
+  margin: 0 0 var(--gap);
+  padding: 14px 18px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.glance .label,
+.glance dt,
+.glance small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.glance .label {
+  display: block;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.glance ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: s;
+}
+.glance li {
+  counter-increment: s;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--tint);
+  white-space: nowrap;
+}
+.glance li::before {
+  content: counter(s) " ";
+  color: var(--blue);
+}
+.glance dl {
+  display: flex;
+  justify-content: flex-end;
+  gap: 22px;
+  margin: 0;
+}
+.glance dd {
+  margin: 2px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.glance .win dd {
+  color: var(--blue);
+}
+.glance button {
+  white-space: nowrap;
+}
+.glance small {
+  grid-column: 2 / 4;
+  text-align: right;
+  margin-top: -6px;
+}
+@media (max-width: 1100px) {
+  .glance {
+    grid-template-columns: 1fr;
+  }
+  .glance dl {
+    justify-content: flex-start;
+  }
+  .glance small {
+    grid-column: 1;
+    text-align: left;
+  }
+}

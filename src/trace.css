@@ -742,12 +742,15 @@ button.draftbtn svg {
 }
 .mems {
   display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: 8px;
   max-height: 360px;
   overflow: auto;
   padding-right: 2px;
 }
 .mem {
+  min-height: max-content;
   border: 1px solid var(--line);
   border-radius: 11px;
   padding: 9px 12px 11px;

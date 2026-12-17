@@ -83,6 +83,7 @@ function Camera({ found }: { found: (id: string) => void }) {
 }
 import { MemoryTrace, Physical, ChallengeButton } from "./Challenge";
 import { Reveal } from "./Reveal";
+import { Glance } from "./Glance";
 const echo = "Echo Trace";
 export default function Dispatch(props: Props) {
   const { s, batch, go, send, physical } = props;
@@ -272,11 +273,12 @@ export default function Dispatch(props: Props) {
           <RotateCcw />
           Case replay
         </button>
-        <button className="dark" onClick={() => go(3)}>
+        <button onClick={() => go(3)}>
           <Play />
           Run comparison
         </button>
       </Head>
+      <Glance open={() => go(4)} />
       {trial && trace}
       {physical && (
         <Physical

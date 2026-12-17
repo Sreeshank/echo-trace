@@ -25,10 +25,10 @@ const tabs = [
   "Compare",
   "Silent customers",
 ];
-const order = [4, 0, 1, 2, 3];
+const order = [0, 4, 1, 2, 3];
 const current = () => {
   const i = tabs.indexOf(decodeURIComponent(location.hash.slice(1)));
-  return i < 0 || !order.includes(i) ? 4 : i;
+  return i < 0 || !order.includes(i) ? 0 : i;
 };
 function App() {
   const [tab, T] = useState(current),
@@ -212,7 +212,7 @@ function App() {
     <MotionConfig reducedMotion="user">
       <header>
         <div className="shell bar">
-          <a href="#Silent%20customers" className="brand" onClick={() => go(4)}>
+          <a href="#Dispatch" className="brand" onClick={() => go(0)}>
             <img src="/icon.svg?v=2" alt="" width="36" height="36" />
             Echo Trace
           </a>
