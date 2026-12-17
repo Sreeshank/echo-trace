@@ -589,3 +589,27 @@
     font-size: 13px;
   }
 }
+/* Softer page-to-page transition across every tab */
+main > .enter {
+  animation: tabin 0.45s var(--ease) both;
+}
+@keyframes tabin {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  main > .enter {
+    animation: none;
+  }
+}
+nav a {
+  white-space: nowrap;
+}
