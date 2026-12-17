@@ -1,5 +1,41 @@
 # Echo Trace
 
+**One customer complains about a wrong delivery. Echo Trace finds every other customer who got the wrong item, before they complain.**
+
+When a label printer restarts or a night shift mixes up cartons, one complaint is the visible part of a bigger failure. Echo Trace starts from that complaint and reconstructs the label swaps from packing and scale records. It then lists the silent customers with evidence and the money at risk, and drafts proactive messages for a person to approve. Every verified outcome is retained in **Hindsight**, so the agent learns how each warehouse fails. After one incident it searches in the right place, corrects drifting scales and stops raising false alarms.
+
+| After the first incident (16 sealed synthetic incidents) | Found | False alarms |
+|---|---:|---:|
+| Echo Trace with memory | **93%** | **1** |
+| Same agent, memory off | 23% | 4 |
+| Weigh every parcel | 85% | 1,790 |
+
+How the memory works, what is retained, and the limits: [docs/trace.md](docs/trace.md).
+
+## Quick start (any OS)
+
+```sh
+python start.py --rehearsal        # no accounts needed, simulated recall
+```
+
+Open http://127.0.0.1:8100. The app opens on **Silent customers**.
+
+For live memory, copy `.env.example` to `.env` and set `HINDSIGHT_BASE_URL=https://api.hindsight.vectorize.io` and `HINDSIGHT_API_KEY`. Optionally set `GROQ_API_KEY` for model-assisted complaint reading and message drafting. Then run `python start.py`.
+
+### 60-second demo
+
+1. Pick **HYD-01 · Hyderabad** and press **Find affected customers**. Memory is empty, so the generic rule finds only part of the chain.
+2. Press **Open cartons and retain outcome**. Verified facts, such as the mechanism and the scale reading, are retained.
+3. On the next complaint press **Find affected customers** again. The playbook now searches the printer queue after the restart, and the swap chain lights up across stations.
+4. Toggle **Memory off** to compare. Then **Turn off** the Mechanism memory and watch the result fall back.
+5. Use **Fast-forward 3 incidents** and **Reflect** to see the learning curve and the facility profile. Switch to **BLR-02**, which fails in a completely different way: night-shift pair swaps.
+
+The original warehouse inspection workstation (Dispatch, Investigations, Memory, Compare) is unchanged and documented below.
+
+---
+
+## Original workstation
+
 A warehouse inspection workstation for synthetic orders. The opening Dispatch review, selectable warehouse, scroll-driven case, evidence graph, procedure editor and comparison all run against the local API.
 
 ## Start on this Windows machine

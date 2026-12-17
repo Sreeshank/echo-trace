@@ -8,16 +8,28 @@ import {
   ChartNoAxesCombined,
   CircleHelp,
   ArrowRight,
+  UserSearch,
   RefreshCw,
 } from "lucide-react";
 import { type Snapshot, type Action, Modal, api, request } from "./ui";
 import Dispatch from "./Dispatch";
 import { Investigations, Memory, Compare } from "./Pages";
+import Trace from "./Trace";
 import "@fontsource-variable/inter";
 import "./style.css";
 import "./polish.css";
-const tabs = ["Dispatch", "Investigations", "Memory", "Compare"];
-const current = () => Math.max(0, tabs.indexOf(location.hash.slice(1)));
+const tabs = [
+  "Dispatch",
+  "Investigations",
+  "Memory",
+  "Compare",
+  "Silent customers",
+];
+const order = [4, 0, 1, 2, 3];
+const current = () => {
+  const i = tabs.indexOf(decodeURIComponent(location.hash.slice(1)));
+  return i < 0 ? 4 : i;
+};
 function App() {
   const [tab, T] = useState(current),
     [batch, B] = useState(localStorage.batch || "B-62"),
@@ -71,7 +83,7 @@ function App() {
               ? "B-73"
               : "B-62",
       );
-      go(start === "clean" ? 1 : 0);
+      if (run || current() !== 4) go(start === "clean" ? 1 : 0);
       G(-1);
     } catch (e) {
       E(String(e));
@@ -162,7 +174,7 @@ function App() {
         (e.target as Element).closest("input,textarea,select")
       )
         return;
-      if (/^[1-4]$/.test(e.key)) go(+e.key - 1);
+      if (/^[1-5]$/.test(e.key)) go(order[+e.key - 1]);
     }
     window.addEventListener("hashchange", nav);
     window.addEventListener("keydown", key);
@@ -199,13 +211,16 @@ function App() {
     <MotionConfig reducedMotion="user">
       <header>
         <div className="shell bar">
-          <a href="#Dispatch" className="brand" onClick={() => go(0)}>
+          <a href="#Silent%20customers" className="brand" onClick={() => go(4)}>
             <img src="/icon.svg?v=2" alt="" width="36" height="36" />
             Echo Trace
           </a>
           <nav>
-            {tabs.map((name, i) => {
-              const I = [Boxes, Search, Brain, ChartNoAxesCombined][i];
+            {order.map((i) => {
+              const name = tabs[i];
+              const I = [Boxes, Search, Brain, ChartNoAxesCombined, UserSearch][
+                i
+              ];
               return (
                 <a
                   href={"#" + name}
@@ -287,7 +302,11 @@ function App() {
             </button>
           </div>
         )}
-        {props && s?.batch === batch ? (
+        {tab === 4 ? (
+          <div key="trace" className="enter">
+            <Trace />
+          </div>
+        ) : props && s?.batch === batch ? (
           <div key={tab} className="enter">
             {tab === 0 ? (
               <Dispatch {...props} />
