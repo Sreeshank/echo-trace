@@ -1,6 +1,6 @@
 import os
 
-os.environ.setdefault("MEMORY_MODE", "rehearsal")
+os.environ.update(MEMORY_MODE="rehearsal", GROQ_API_KEY="")
 os.environ.setdefault("DATABASE_URL", "sqlite:///test-trace.db")
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -141,7 +141,10 @@ def test_api_session_learns_and_toggle_changes_result():
     assert mech not in toggled["last"]["on"]["playbook"]["sources"]
     reflected = client.post(sid + "/reflect", json={}).json()
     assert reflected["reflection"] and reflected["belief"]["mechanism"] == "chain"
-    assert [x["op"] for x in reflected["log"][:2]] == ["recall", "reflect"]  # reflect, then re-run
+    assert [x["op"] for x in reflected["log"][:2]] == [
+        "recall",
+        "reflect",
+    ]  # reflect, then re-run
 
 
 def test_rejects_complaint_without_order():
@@ -151,3 +154,47 @@ def test_rejects_complaint_without_order():
         json={"text": "where is my parcel"},
     )
     assert r.status_code == 422
+
+
+def test_trace_guardrails(monkeypatch):
+    from api.trace import routes
+
+    s = client.post("/api/v2/trace/sessions", json={"facility": "HYD-01"}).json()
+    url = "/api/v2/trace/sessions/" + s["id"]
+    assert client.post(url + "/toggle", json={"id": "unknown"}).status_code == 404
+
+    def offline(*args):
+        raise RuntimeError("provider internal details")
+
+    monkeypatch.setattr(routes.store, "recall", offline)
+    reply = client.post(url + "/investigate", json={"text": ""})
+    assert reply.json()["last"]["recall"] == "unavailable"
+    assert "provider internal details" not in reply.text
+    monkeypatch.setattr(
+        routes,
+        "_load",
+        lambda _: {
+            "last": {"on": {"flagged": [{"tier": "Possible", "order": "test"}]}}
+        },
+    )
+    assert client.post(url + "/draft", json={"order": "test"}).status_code == 409
+
+
+def test_reject_invalid_reflect_output(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    import pytest
+
+    from api.trace.store import Live
+
+    bad = dict(
+        mechanism="chain", spread_minutes=2, untrusted_stations=[{}], summary="invalid"
+    )
+    provider = SimpleNamespace(
+        reflect=lambda **kwargs: SimpleNamespace(structured_output=bad)
+    )
+    backend = Live()
+    monkeypatch.setattr(backend, "client", lambda *args: nullcontext(provider))
+    with pytest.raises(ValueError, match="Invalid structured reflection"):
+        backend.reflect("test", "HYD-01", [])

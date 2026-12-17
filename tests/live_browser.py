@@ -32,7 +32,11 @@ with sync_playwright() as driver:
         t.screenshot(path=f"output/playwright/live-{name}.jpg", quality=90)
 
     def tab(n):
-        t.locator("nav a").nth(n).click()
+        t.get_by_role(
+            "link",
+            name=["Dispatch", "Investigations", "Memory", "Compare"][n],
+            exact=True,
+        ).click()
 
     ready()
     first(620)

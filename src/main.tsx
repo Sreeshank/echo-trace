@@ -40,7 +40,7 @@ function App() {
     [guide, G] = useState(-1),
     [busy, H] = useState(false),
     [offline, O] = useState(false);
-  const pos = useRef([0, 0, 0, 0]),
+  const pos = useRef([0, 0, 0, 0, 0]),
     latest = useRef(0),
     focus = useRef(0);
   const url = api + "/" + run + "/" + batch;
@@ -226,10 +226,14 @@ function App() {
                 <a
                   href={"#" + name}
                   key={name}
+                  aria-label={name}
                   aria-current={tab === i ? "page" : undefined}
                 >
                   <I />
-                  {name}
+                  <span className="fullTab">{name}</span>
+                  <span className="shortTab">
+                    {["Dispatch", "Cases", "Memory", "Compare", "Customers"][i]}
+                  </span>
                   {tab === i && (
                     <motion.i
                       layoutId="active"
@@ -357,7 +361,7 @@ function App() {
           </small>
           <h3>Keyboard shortcuts</h3>
           <p>
-            1–4 switch tabs · ↑ ↓ select parcel · ← → step replay or timeline ·
+            1–5 switch tabs · ↑ ↓ select parcel · ← → step replay or timeline ·
             Enter activates · Esc closes
           </p>
         </Modal>

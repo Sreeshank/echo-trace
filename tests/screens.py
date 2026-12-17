@@ -42,7 +42,7 @@ with sync_playwright() as driver:
                 page.wait_for_timeout(520)
                 shot(f"{w}-scene{k}")
             page.evaluate("window.scrollTo(0,0)")
-            for i in [2, 3, 4]:
+            for i in [2, 3, 4, 5]:
                 page.keyboard.press(str(i))
                 shot(f"{w}-{i}")
             page.keyboard.press("1")

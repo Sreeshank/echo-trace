@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import time
 from datetime import UTC, datetime
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -96,7 +97,11 @@ class Rehearsal:
 
 class Live(Rehearsal):
     live = True
-    label = "Hindsight Cloud"
+    label = (
+        "Local Hindsight"
+        if urlparse(URL).hostname in ("localhost", "127.0.0.1", "::1")
+        else "Hindsight Cloud"
+    )
 
     def client(self, timeout=60):
         from hindsight_client import Hindsight
@@ -185,7 +190,16 @@ class Live(Rehearsal):
         belief = (
             res.structured_output if isinstance(res.structured_output, dict) else None
         )
-        text = (belief or {}).get("summary") or (res.text or "").strip()
+        if (
+            not belief
+            or belief.get("mechanism") not in ("chain", "pair", "general", "unknown")
+            or type(belief.get("spread_minutes")) is not int
+            or not isinstance(belief.get("untrusted_stations"), list)
+            or not all(type(st) is int for st in belief["untrusted_stations"])
+            or not isinstance(belief.get("summary"), str)
+        ):
+            raise ValueError("Invalid structured reflection")
+        text = belief["summary"]
         return (
             text,
             belief,

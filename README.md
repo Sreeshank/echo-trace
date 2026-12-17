@@ -1,8 +1,10 @@
 # Echo Trace
 
-**One customer complains about a wrong delivery. Echo Trace finds every other customer who got the wrong item, before they complain.**
+**Hosting** · [Private Render demo and release checks](docs/DEPLOY.md). The local launcher is for loopback use. The hosted entry point requires a password. Render Free resets SQLite on spin-down, restart or redeploy.
 
-When a label printer restarts or a night shift mixes up cartons, one complaint is the visible part of a bigger failure. Echo Trace starts from that complaint and reconstructs the label swaps from packing and scale records. It lists the silent customers with evidence and the money at risk, and drafts proactive messages for a person to approve. Every verified outcome is retained in **[Hindsight](https://github.com/vectorize-io/hindsight)**, so the agent learns how each warehouse fails. After one incident it searches in the right place, corrects drifting scales and stops raising false alarms.
+**One customer complains about a wrong delivery. Echo Trace identifies other customers who may have received the wrong item.**
+
+When a label printer restarts or a night shift mixes up cartons, one complaint is the visible part of a bigger failure. Echo Trace starts from that complaint and reconstructs the label swaps from packing and scale records. It lists the silent customers with evidence and the money at risk, and drafts proactive messages for a person to approve. In live mode, Echo Trace sends verified outcomes to **[Hindsight](https://github.com/vectorize-io/hindsight)**. Recalled evidence can narrow a search, correct scale drift and reduce false alarms. The activity panel shows which calls succeeded.
 
 | Scored after the first incident at each site, synthetic data | F1, sites built against | F1, unseen site |
 |---|---:|---:|
@@ -43,7 +45,7 @@ Backend: FastAPI + SQLite (`api/trace/`). Frontend: React 19 + Motion (`src/Trac
 python start.py --rehearsal        # no accounts needed, simulated recall
 ```
 
-Open http://127.0.0.1:8100. The app opens on the 3D **Dispatch** view, with the Hindsight loop and benchmark scores at the top. Press **Run live investigation** to go to **Silent customers**.
+Open http://127.0.0.1:8100. Dispatch shows the warehouse and synthetic benchmark. Select **Silent customers** or use the investigation button to start.
 
 For live memory, copy `.env.example` to `.env` and set `HINDSIGHT_BASE_URL=https://api.hindsight.vectorize.io` and `HINDSIGHT_API_KEY`. Optionally set `GROQ_API_KEY` for model-assisted complaint reading and message drafting. Then run `python start.py`, and check the live path with `python tools/live_check.py`, which prints PASS or FAIL.
 
@@ -148,7 +150,7 @@ Run from the project directory in PowerShell. Use .venv/bin/python and npm inste
 ```powershell
 npm.cmd run lint
 npm.cmd run build
-.venv\Scripts\python.exe -m pytest -q tests/test_api.py
+.venv\Scripts\python.exe -m pytest -q tests
 .venv\Scripts\ruff.exe check --isolated --select E4,E7,E9,F,I api tests tools start.py
 .venv\Scripts\python.exe -m tools.props
 ```

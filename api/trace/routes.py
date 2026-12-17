@@ -139,7 +139,7 @@ def _failed(op: str, e: Exception) -> dict:
         ms=0,
         live=store.live,
         failed=True,
-        error=str(e)[:160],
+        error=f"{op} unavailable. Check the memory service.",
         at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
 
@@ -161,7 +161,9 @@ def _run(s, text_in: str, parsed: dict | None = None):
             "Could not find an order number and the item received in that complaint.",
         )
     expected = next((o for o in pub["orders"] if o["order"] == parsed["order"]), None)
-    if expected and expected["sku"] == parsed["received"]:
+    if not expected:
+        raise HTTPException(422, "Unknown order")
+    if expected["sku"] == parsed["received"]:
         raise HTTPException(
             422,
             "The complaint names the item that was ordered. Which item actually arrived?",
@@ -305,6 +307,8 @@ def autopilot(sid: str, a: Auto):
 @router.post("/sessions/{sid}/toggle")
 def toggle(sid: str, t: Toggle):
     s = _load(sid)
+    if t.id != "reflect" and not any(r["id"] == t.id for r in s["records"]):
+        raise HTTPException(404, "Unknown memory for this session")
     s["disabled"] = (
         [d for d in s["disabled"] if d != t.id]
         if t.id in s["disabled"]
@@ -328,6 +332,7 @@ def reflect(sid: str):
         s["reflection"], s["belief"] = text_out or "No profile yet.", belief
     except Exception as e:
         receipt = _failed("reflect", e)
+        s["belief"] = None
         s["reflection"] = (
             "Hindsight Reflect is unavailable right now, so the plan uses recalled memories only."
         )
@@ -350,6 +355,8 @@ def draft(sid: str, d: Draft):
         raise HTTPException(
             404, "That order is not flagged in the current investigation."
         )
+    if f["tier"] != "Probable":
+        raise HTTPException(409, "Verify the carton before drafting a message.")
     msg, writer = llm.draft(
         f["customer"], f["order"], f["expected_name"], f["likely_name"]
     )

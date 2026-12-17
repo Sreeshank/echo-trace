@@ -54,7 +54,7 @@ with sync_playwright() as pw:
             page.goto(
                 os.getenv("TEST_URL", "http://127.0.0.1:8101")
                 if mobile
-                else "http://127.0.0.1:8100"
+                else os.getenv("LIVE_URL", "http://127.0.0.1:8100")
             )
             ready()
             click("Judge challenge")

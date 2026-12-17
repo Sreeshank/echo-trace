@@ -1038,8 +1038,38 @@ button.toggle i {
   display: grid;
   gap: var(--gap);
 }
-.tgrid {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+@media (min-width: 981px) {
+  .tgrid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 980px) {
+  .trace .tgrid,
+  .trace .tgrid.top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tgrid > * {
+    min-width: 0;
+  }
+  .tgrid .hist {
+    table-layout: fixed;
+    overflow-wrap: anywhere;
+  }
+  .hist th,
+  .hist td {
+    padding-inline: 4px;
+  }
+}
+.shortTab {
+  display: none;
+}
+@media (max-width: 480px) {
+  .shortTab {
+    display: inline;
+  }
+  .fullTab {
+    display: none;
+  }
 }
 .crow {
   grid-template-columns: 1.1fr 1.3fr 1.5fr 0.8fr 0.5fr auto;

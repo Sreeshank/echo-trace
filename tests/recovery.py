@@ -37,7 +37,7 @@ with sync_playwright() as driver:
         if nxt.count():
             nxt.tap()
     expect(page.locator(".inspector")).to_contain_text("No mismatch found")
-    page.locator("nav a").nth(1).tap()
+    page.get_by_role("link", name="Investigations", exact=True).tap()
     click("New investigation")
     page.locator("dialog textarea").fill("Order #9000 does not match")
     click("Find evidence")

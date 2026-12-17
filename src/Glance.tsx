@@ -13,7 +13,7 @@ const steps = [
   "Reflect",
 ];
 
-export function Glance({ open }: { open: () => void }) {
+export function Glance({ open, live }: { open: () => void; live: boolean }) {
   const [seen, S] = useState<Totals>();
   const [held, H] = useState<Totals>();
   useEffect(() => {
@@ -54,9 +54,9 @@ export function Glance({ open }: { open: () => void }) {
         </div>
       </dl>
       <button className="dark" onClick={open}>
-        Run live investigation <ArrowRight />
+        {live ? "Run live investigation" : "Run investigation"} <ArrowRight />
       </button>
-      <small>F1 on silent customers found after the first complaint</small>
+      <small>Synthetic F1 after the first incident at each site</small>
     </section>
   );
 }

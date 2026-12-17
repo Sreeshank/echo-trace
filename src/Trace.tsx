@@ -268,6 +268,10 @@ export default function Trace() {
     const added = v.records.filter((r) => !before.has(r.id)).map((r) => r.id);
     F(added);
     setText(v.incident?.complaint || "");
+    if (v.log[0]?.failed) {
+      E("Saved locally. Hindsight did not retain these findings.");
+      return;
+    }
     T(
       `${added.length} verified ${added.length === 1 ? "memory" : "memories"} retained${v.live ? " to Hindsight" : ""}`,
     );
@@ -332,7 +336,7 @@ export default function Trace() {
             <i className={"pulse " + (mode === "LIVE" ? "live" : "")} />
             <b>{mode}</b>
             {mode === "LIVE"
-              ? "Hindsight Cloud memory"
+              ? s.memory
               : mode === "FALLBACK"
                 ? "Hindsight unreachable, generic rule"
                 : "Simulated recall"}
@@ -340,8 +344,8 @@ export default function Trace() {
           </span>
           <h1>Silent customers</h1>
           <p>
-            One complaint in. Every other customer who got the wrong item, found
-            before they complain.
+            Start with one complaint. Find other customers who may have received
+            the wrong item.
           </p>
         </div>
         <div className="thero-side">
@@ -422,7 +426,16 @@ export default function Trace() {
             call(sid + "/autopilot", { count: 3 }, "auto").then((v) => {
               if (!v) return;
               setText(v.incident?.complaint || "");
-              T("Three incidents investigated, verified and retained");
+              if (
+                v.records
+                  .slice(s.records.length)
+                  .some((r) => r.status === "Failed")
+              )
+                E(
+                  "Some outcomes were saved only locally. Check memory activity.",
+                );
+              else
+                T(`${v.index - s.index} incident(s) investigated and verified`);
             })
           }
         />
@@ -473,7 +486,7 @@ export default function Trace() {
                       >
                         <span className="spin dark" />
                         {mode === "LIVE"
-                          ? "Reading the complaint and querying Hindsight Cloud…"
+                          ? "Reading the complaint and checking warehouse memory…"
                           : "Reading the complaint and reconstructing…"}
                       </motion.p>
                     ) : !last ? (
@@ -619,7 +632,7 @@ export default function Trace() {
                       ],
                       [s.closed.false_alarms.length, "false alarms", ""],
                       [s.closed.late.length, "complained later", "late"],
-                      [s.closed.new.length, "memories retained", "memtone"],
+                      [s.closed.new.length, "verified memories", "memtone"],
                     ] as const
                   ).map(([n, label, tone], i) => (
                     <motion.div
@@ -763,7 +776,7 @@ export default function Trace() {
                           <div className="money">{inr(f.exposure)}</div>
                           <button
                             className="draftbtn"
-                            disabled={f.tier === "Possible"}
+                            disabled={view === "off" || f.tier === "Possible"}
                             title={
                               f.tier === "Possible"
                                 ? "One signal only. Open the carton before contacting the customer."
@@ -786,7 +799,9 @@ export default function Trace() {
                             <MessageSquareText />{" "}
                             {f.tier === "Possible"
                               ? "Check carton"
-                              : "Draft message"}
+                              : view === "off"
+                                ? "Preview only"
+                                : "Draft message"}
                           </button>
                           <AnimatePresence initial={false}>
                             {open === f.order && (
@@ -969,16 +984,31 @@ export default function Trace() {
 
       {draft && (
         <Modal close={() => D(undefined)} title={`Message for #${draft.order}`}>
-          <textarea className="wide" defaultValue={draft.message} />
+          <textarea
+            aria-label="Message draft"
+            className="wide"
+            value={draft.message}
+            onChange={(e) => {
+              C(false);
+              D({ ...draft, message: e.target.value });
+            }}
+          />
           <small>
             Written by {draft.writer}. Nothing is sent without a person
             approving it.
           </small>
           <button
             className="dark"
-            onClick={() => {
-              navigator.clipboard?.writeText(draft.message);
-              C(true);
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(draft.message);
+                C(true);
+              } catch {
+                C(false);
+                document
+                  .querySelector<HTMLTextAreaElement>("dialog textarea")
+                  ?.select();
+              }
             }}
           >
             {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
@@ -1607,8 +1637,8 @@ function Evaluation({
           </h3>
           <p>
             Investigates, verifies and retains the next three incidents at{" "}
-            {s.facility} with live memory calls, so the learning curve fills
-            without clicking through each one.
+            {s.facility} with {s.live ? "live" : "simulated"} memory calls, so
+            the learning curve fills without clicking through each one.
           </p>
           <button
             className="primary"

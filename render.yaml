@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: echo-trace
+    runtime: python
+    plan: free
+    branch: main
+    autoDeployTrigger: "off"
+    buildCommand: pip install -r requirements.txt && npm ci --include=dev --no-audit --no-fund && npm run build
+    startCommand: python -m uvicorn api.hosted:create_app --factory --host 0.0.0.0 --port $PORT --workers 1 --no-access-log
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.12"
+      - key: NODE_VERSION
+        value: "24.14.0"
+      - key: DATABASE_URL
+        value: sqlite:////tmp/echo.db
+      - key: MEMORY_MODE
+        value: cloud
+      - key: HINDSIGHT_BASE_URL
+        value: https://api.hindsight.vectorize.io
+      - key: BANK_PREFIX
+        value: echo-trace-demo
+      - key: HINDSIGHT_API_KEY
+        sync: false
+      - key: DEMO_PASSWORD
+        sync: false

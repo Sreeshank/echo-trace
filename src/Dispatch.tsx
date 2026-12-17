@@ -278,7 +278,10 @@ export default function Dispatch(props: Props) {
           Run comparison
         </button>
       </Head>
-      <Glance open={() => go(4)} />
+      <Glance
+        live={s.mode === "local" || s.mode === "cloud"}
+        open={() => go(4)}
+      />
       {trial && trace}
       {physical && (
         <Physical
