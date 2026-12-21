@@ -1,19 +1,70 @@
 # Echo Trace
 
-**Hosting** · [Public Render demo and release checks](docs/DEPLOY.md). The local launcher is for loopback use. The hosted entry point allows anonymous access. Use synthetic data only. Render Free resets SQLite on spin-down, restart or redeploy.
+**One customer ordered a fitness band and received a desk lamp. Who else got the wrong box?**
 
-**One customer complains about a wrong delivery. Echo Trace identifies other customers who may have received the wrong item.**
+Echo Trace follows a complaint through packing records, printer restarts and parcel weights. It helps a warehouse operator find other customers who may be affected and decide which sealed carton to open first.
 
-When a label printer restarts or a night shift mixes up cartons, one complaint is the visible part of a bigger failure. Echo Trace starts from that complaint and reconstructs the label swaps from packing and scale records. It lists the silent customers with evidence and the money at risk, and drafts proactive messages for a person to approve. In live mode, Echo Trace sends verified outcomes to **[Hindsight](https://github.com/vectorize-io/hindsight)**. Recalled evidence can narrow a search, correct scale drift and reduce false alarms. The activity panel shows which calls succeeded.
+[Open the live demo](https://echo-trace-pk20.onrender.com/#Dispatch) · [Run locally](#quick-start-any-os-python-313-node-20) · [Explore the data](docs/benchmarks/) · [How Hindsight works](docs/trace.md)
 
-| Scored after the first incident at each site, synthetic data | F1, sites built against | F1, unseen site |
+![Dispatch shows four conveyor lanes and recommends inspecting parcel 620 using a verified earlier case](docs/screenshots/floor.png)
+
+> The public demo uses synthetic orders and real Hindsight Cloud memory. Use sample data only. The free hosted service may take a moment to wake up. Local SQLite history resets on spin-down, restart or redeployment. [Hosting notes](docs/DEPLOY.md)
+
+## Find customers who haven’t complained
+
+Open **Silent customers**, select **HYD-01**, and investigate the first complaint. Open the cartons to verify the outcome. Echo Trace saves verified observations in [Hindsight](https://github.com/vectorize-io/hindsight) and checks recalled evidence against the warehouse’s records.
+
+In the second synthetic incident, four verified memories connected orders across packing stations through a shared printer queue. Echo Trace flagged **four customers for review with memory on and one with memory off**. An operator reviews the evidence and any draft messages. The app never contacts customers automatically.
+
+![The second Hyderabad complaint shows a fitness band replaced by a desk lamp, four flags and four matched memories](docs/screenshots/customers.jpg)
+
+## Which parcel would you open?
+
+A separate case, **ET-041**, starts with a missing watch. Follow the overflow route in Investigations to see how an operator traced it to parcel **#303**.
+
+![Evidence map from order 298 through Station 04 to the watch found in carton 303](docs/screenshots/timeline.png)
+
+On batch **B-73**, the old route points to **#724**. Approve the move from Station 06 to Station 08 in Memory and the first pick changes to **#725**. Compare replays the same four parcels for every strategy.
+
+<details>
+<summary>See the route change and five-way inspection replay</summary>
+
+![Memory compares the current Station 06 handoff with the proposed Station 08 route](docs/screenshots/procedure.png)
+
+![Echo Trace and the updated rule both find the watch on check one. The other three strategies take three checks](docs/screenshots/all.png)
+
+</details>
+
+## Benchmark results
+
+These offline tests use generated data. The customer replay feeds verified history directly to the planner. The [live integration test](docs/trace.md#proof-that-memory-is-live) checks cloud retrieval separately.
+
+### Finding affected customers
+
+After one warm-up incident per site, Echo Trace found **72 of 74** affected customers across two development sites and **35 of 41** at a held-out site. F1 balances precision and recall.
+
+| Strategy | Development sites F1 | Held-out site F1 |
 |---|---:|---:|
-| Echo Trace with memory | **0.99** | **0.92** |
-| Fixed expert rule | 0.66 | 0.28 |
-| Same agent, memory off | 0.31 | 0.32 |
-| Weigh every parcel (thousands of false alarms) | 0.03 | 0.05 |
+| Echo Trace with memory | **0.986** | **0.921** |
+| Fixed printer rule | 0.655 | 0.280 |
+| Memory off | 0.309 | 0.320 |
+| Weight checks alone | 0.034 | 0.048 |
 
-How the memory works, how Reflect is checked, the live proof and the limits: [docs/trace.md](docs/trace.md).
+[Customer scores CSV](docs/benchmarks/customer-scores.csv) · [Incident-level CSV](docs/benchmarks/customer-incidents.csv)
+
+### Choosing the first parcel
+
+In B-73, Echo Trace tied the updated rule. Across the full synthetic sample, **the updated rule led**. Of 36 batches, 24 contained a mismatch and 12 were clean controls.
+
+| Strategy | Mismatches found on the first check | Missed with only one check |
+|---|---:|---:|
+| Packing order | 5 / 24 | 19 |
+| Fixed rule | 9 / 24 | 15 |
+| Echo Trace | 11 / 24 | 13 |
+| Memory off | 5 / 24 | 19 |
+| Updated rule | **16 / 24** | **8** |
+
+[Dispatch CSV](docs/benchmarks/dispatch.csv) · [Reproduce the results](docs/benchmarks/) · [Inspection budgets and stress tests](docs/evaluation.md)
 
 ## Architecture
 

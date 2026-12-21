@@ -1,0 +1,9 @@
+split,strategy,found,affected,precision,recall,f1
+development,memory_on,72,74,1.0,0.973,0.986
+development,memory_off,15,74,0.652,0.203,0.309
+development,fixed_rule,36,74,1.0,0.486,0.655
+development,check_all,70,74,0.017,0.946,0.034
+held_out,memory_on,35,41,1.0,0.854,0.921
+held_out,memory_off,8,41,0.889,0.195,0.32
+held_out,fixed_rule,7,41,0.778,0.171,0.28
+held_out,check_all,35,41,0.025,0.854,0.048

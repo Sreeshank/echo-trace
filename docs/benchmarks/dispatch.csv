@@ -1,0 +1,16 @@
+budget,strategy,affected_batches,clean_batches,first_check_hits,missed,checks_on_successful_batches,checks_on_clean_batches
+1,Packing order,24,12,5,19,5,12
+1,Fixed rule,24,12,9,15,9,12
+1,Echo Trace,24,12,11,13,11,12
+1,Memory off,24,12,5,19,5,12
+1,Updated rule,24,12,16,8,16,12
+2,Packing order,24,12,5,16,11,24
+2,Fixed rule,24,12,9,10,19,24
+2,Echo Trace,24,12,11,12,13,24
+2,Memory off,24,12,5,16,11,24
+2,Updated rule,24,12,16,8,16,24
+4,Packing order,24,12,5,0,68,48
+4,Fixed rule,24,12,9,0,57,48
+4,Echo Trace,24,12,11,0,58,48
+4,Memory off,24,12,5,0,68,48
+4,Updated rule,24,12,16,0,47,48
